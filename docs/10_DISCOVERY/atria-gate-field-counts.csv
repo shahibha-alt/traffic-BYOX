@@ -1,0 +1,4 @@
+date,time_window,clip_or_observer_id,people_count,cars_count,motorbikes_count,scooters_count,dropoff_events,avg_dropoff_dwell_sec,approach_buffer_length_m,notes
+2026-12-XX,08:00-08:15,TBD_OBSERVER_1,TBD,TBD,TBD,TBD,TBD,TBD,TBD,Replace TBD with real manual count at Atria main gate
+2026-12-XX,08:15-08:30,TBD_OBSERVER_1,TBD,TBD,TBD,TBD,TBD,TBD,TBD,Replace TBD with real manual count at Atria main gate
+2026-12-XX,08:30-08:45,TBD_OBSERVER_1,TBD,TBD,TBD,TBD,TBD,TBD,TBD,Replace TBD with real manual count at Atria main gate
