@@ -1,0 +1,46 @@
+minute_offset,clock_time,arrival_pcu,effective_clearance_pcu,queue_pcu,congestion_index,level,action_code,priority,recommendation
+0,08:00,4.45,9.5455,0.0,0.0699,Free Flow,MAINTAIN_NORMAL_OPS,NONE,Gate flow is healthy; maintain standard single-lane operations.
+1,08:01,4.45,9.5455,0.0,0.0699,Free Flow,MAINTAIN_NORMAL_OPS,NONE,Gate flow is healthy; maintain standard single-lane operations.
+2,08:02,4.45,9.5455,0.0,0.0699,Free Flow,MAINTAIN_NORMAL_OPS,NONE,Gate flow is healthy; maintain standard single-lane operations.
+3,08:03,4.45,9.5455,0.0,0.0699,Free Flow,MAINTAIN_NORMAL_OPS,NONE,Gate flow is healthy; maintain standard single-lane operations.
+4,08:04,4.45,9.5455,0.0,0.0699,Free Flow,MAINTAIN_NORMAL_OPS,NONE,Gate flow is healthy; maintain standard single-lane operations.
+5,08:05,4.45,9.5455,0.0,0.0699,Free Flow,MAINTAIN_NORMAL_OPS,NONE,Gate flow is healthy; maintain standard single-lane operations.
+6,08:06,4.45,9.5455,0.0,0.0699,Free Flow,MAINTAIN_NORMAL_OPS,NONE,Gate flow is healthy; maintain standard single-lane operations.
+7,08:07,4.45,9.5455,0.0,0.0699,Free Flow,MAINTAIN_NORMAL_OPS,NONE,Gate flow is healthy; maintain standard single-lane operations.
+8,08:08,12.4,9.5455,2.8545,0.2792,Free Flow,MAINTAIN_NORMAL_OPS,NONE,Gate flow is healthy; maintain standard single-lane operations.
+9,08:09,12.4,9.5455,5.709,0.3553,Moderate,MONITOR_PEAK_SURGE,LOW,Prepare secondary two-wheeler cone lane as morning arrivals build.
+10,08:10,12.4,9.5455,8.5635,0.4314,Moderate,MONITOR_PEAK_SURGE,LOW,Prepare secondary two-wheeler cone lane as morning arrivals build.
+11,08:11,12.4,9.5455,11.418,0.5075,Moderate,MONITOR_PEAK_SURGE,LOW,Prepare secondary two-wheeler cone lane as morning arrivals build.
+12,08:12,12.4,9.5455,14.2725,0.5836,Heavy,ENFORCE_15S_DROP_OFF_MARSHAL,HIGH,Deploy gate marshal to enforce <=15s vehicle drop-off clearance.
+13,08:13,12.4,19.0909,7.5816,0.4052,Moderate,MONITOR_PEAK_SURGE,LOW,Prepare secondary two-wheeler cone lane as morning arrivals build.
+14,08:14,12.4,9.5455,10.4361,0.4813,Moderate,MONITOR_PEAK_SURGE,LOW,Prepare secondary two-wheeler cone lane as morning arrivals build.
+15,08:15,20.2,7.5,23.1361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+16,08:16,20.2,15.0,28.3361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+17,08:17,20.2,15.0,33.5361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+18,08:18,20.2,15.0,38.7361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+19,08:19,20.2,15.0,43.9361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+20,08:20,20.2,15.0,49.1361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+21,08:21,20.2,15.0,54.3361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+22,08:22,20.2,15.0,59.5361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+23,08:23,20.2,15.0,64.7361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+24,08:24,20.2,15.0,69.9361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+25,08:25,20.2,15.0,75.1361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+26,08:26,20.2,15.0,80.3361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+27,08:27,20.2,15.0,85.5361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+28,08:28,20.2,15.0,90.7361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+29,08:29,20.2,15.0,95.9361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+30,08:30,20.2,15.0,101.1361,0.7268,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+31,08:31,12.4,19.0909,94.4452,0.603,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+32,08:32,12.4,19.0909,87.7543,0.603,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+33,08:33,12.4,19.0909,81.0634,0.603,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+34,08:34,12.4,19.0909,74.3725,0.603,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+35,08:35,12.4,19.0909,67.6816,0.603,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+36,08:36,12.4,19.0909,60.9907,0.603,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+37,08:37,12.4,19.0909,54.2998,0.603,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+38,08:38,12.4,19.0909,47.6089,0.603,Heavy,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+39,08:39,4.45,19.0909,32.968,0.4699,Moderate,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+40,08:40,4.45,19.0909,18.3271,0.4699,Moderate,DIVERT_DROP_OFF_BEFORE_GATE,CRITICAL,Divert car drop-offs 50m ahead of gate and open overflow lane.
+41,08:41,4.45,19.0909,3.6862,0.1682,Free Flow,MAINTAIN_NORMAL_OPS,NONE,Gate flow is healthy; maintain standard single-lane operations.
+42,08:42,4.45,9.5455,0.0,0.0699,Free Flow,MAINTAIN_NORMAL_OPS,NONE,Gate flow is healthy; maintain standard single-lane operations.
+43,08:43,4.45,9.5455,0.0,0.0699,Free Flow,MAINTAIN_NORMAL_OPS,NONE,Gate flow is healthy; maintain standard single-lane operations.
+44,08:44,4.45,9.5455,0.0,0.0699,Free Flow,MAINTAIN_NORMAL_OPS,NONE,Gate flow is healthy; maintain standard single-lane operations.

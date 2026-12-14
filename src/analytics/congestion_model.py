@@ -6,17 +6,12 @@ Turns static object detections (or simulated arrivals) into:
 3. Normalized Congestion Index in [0.0, 1.0] and traffic level.
 4. Peak-hour queue buildup dynamics accounting for drop-off dwell time.
 """
-
->>>>>>> upstream/feature/issue-3-campusflow-mvp
 from __future__ import annotations
 from dataclasses import dataclass
-<<<<<<< HEAD
+
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-from src.analytics.data_model import DensityTrendResult, FrameSnapshot, VehiclePlacement
-=======
 from typing import Any, Dict, Optional, Tuple
->>>>>>> upstream/feature/issue-3-campusflow-mvp
 
 # Relative road-space footprint weights for demand classes (excludes gates/roads).
 DEMAND_WEIGHTS: Dict[str, float] = {
