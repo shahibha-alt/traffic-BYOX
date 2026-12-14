@@ -221,3 +221,43 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ==========================================
+# Project-specific additions (traffic-BYOX)
+# ==========================================
+
+# Environment variables (commit .env.example, never real .env files)
+.env.*
+!.env.example
+
+# Frontend (React / Node / Vite)
+node_modules/
+src/frontend/dist/
+src/frontend/build/
+.vite/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# ML model weights & exported runtimes
+models/*.pt
+models/*.pth
+models/*.onnx
+models/*.engine
+models/*.trt
+*.weights
+
+# Video feeds & raw media (keep small configs, ignore video binaries)
+*.mp4
+*.avi
+*.mkv
+*.mov
+data/**/*.ts
+recordings/
+outputs/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
