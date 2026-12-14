@@ -1,18 +1,7 @@
-"""Fixed-viewport density, frame-to-frame trend, and stagnation congestion model.
-
-Supports:
-1. Mentor-guided timestamped snapshot density + 5-10 s delta + 30 s-2 min
-   trend + 2-3 frame stagnation vs. steady-flow disambiguation (no distance math).
-2. Backward-compatible frame/queue helpers (evaluate_frame_congestion,
-   step_queue_dynamics) used by existing tests and scripts.
-"""
-
 from __future__ import annotations
-
 from dataclasses import dataclass
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-
 from src.analytics.data_model import DensityTrendResult, FrameSnapshot, VehiclePlacement
 
 # Relative road-space footprint weights for demand classes (excludes gates/roads).
