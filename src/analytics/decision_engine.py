@@ -1,122 +1,25 @@
+"""Fast deterministic ('Type One') gate decision recommendation engine.
+
+Translates CongestionMetrics and queue/dwell state into immediate,
+explainable operational recommendations without slow LLM round-trips.
+"""
+
 from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import List
+
 from src.analytics.congestion_model import CongestionMetrics
-from src.analytics.data_model import DensityTrendResult
 
 
 @dataclass(frozen=True)
 class DecisionRecommendation:
     """Targeted gate-management recommendation with priority and rationale."""
+
     action_code: str
     priority: str  # NONE, LOW, MEDIUM, HIGH, CRITICAL
     summary: str
     reasons: List[str]
-
-
-def recommend_from_trend(trend: DensityTrendResult) -> DecisionRecommendation:
-    """Produce a fast deterministic recommendation from density + trend + stagnation."""
-    if trend.density_index is None or trend.level == "No Data":
-        return DecisionRecommendation(
-            action_code="CHECK_INPUT_SOURCE",
-            priority="HIGH",
-            summary="No valid snapshot or fixed-viewport area available.",
-            reasons=["Density analysis returned 'No Data'."],
-        )
-
-    reasons: List[str] = [
-        f"Density={trend.density_index:.2f} ({trend.level})",
-        f"Trend={trend.trend_state}, Stagnation={trend.stagnation_ratio:.2f}",
-    ]
-    if trend.delta_density is not None:
-        reasons.append(f"Delta(5-10s)={trend.delta_density:+.2f}")
-
-    # 1. Stagnant vehicles across 2-3 frames indicate physical blockage / dwell stall.
-    if trend.trend_state == "STAGNANT":
-        if trend.level in ("Heavy", "Severe"):
-            return DecisionRecommendation(
-                action_code="CLEAR_STAGNANT_OBSTRUCTION",
-                priority="CRITICAL",
-                summary="Clear stationary drop-off vehicles blocking the gate and divert incoming cars.",
-                reasons=reasons + [f"Dominant class={trend.dominant_class}"],
-            )
-        return DecisionRecommendation(
-            action_code="DEPLOY_GATE_MARSHAL_ON_STAGNATION",
-            priority="HIGH",
-            summary="Vehicles stationary across 2-3 snapshots; dispatch marshal to clear gate throat.",
-            reasons=reasons,
-        )
-
-    # 2. Rising density requires proactive lane or drop-off diversion.
-    if trend.trend_state == "BUILDING_UP":
-        reasons.append(f"Dominant class={trend.dominant_class}")
-        if trend.level in ("Heavy", "Severe"):
-            if trend.dominant_class in ("motorbikes", "scooters"):
-                return DecisionRecommendation(
-                    action_code="OPEN_DEDICATED_2W_LANE",
-                    priority="HIGH",
-                    summary="Open dedicated two-wheeler bypass lane to relieve rising gate load.",
-                    reasons=reasons,
-                )
-            if trend.dominant_class == "people":
-                return DecisionRecommendation(
-                    action_code="SEPARATE_PEDESTRIAN_CORRIDOR",
-                    priority="HIGH",
-                    summary="Channel pedestrians onto side walkway as gate density rises.",
-                    reasons=reasons,
-                )
-            return DecisionRecommendation(
-                action_code="DIVERT_DROP_OFF_BEFORE_GATE",
-                priority="CRITICAL" if trend.level == "Severe" else "HIGH",
-                summary="Shift car drop-offs 50m ahead of gate before stagnant queue locks up.",
-                reasons=reasons,
-            )
-        return DecisionRecommendation(
-            action_code="PREPARE_SECONDARY_LANE",
-            priority="MEDIUM",
-            summary="Density trending upward; stage cones for secondary two-wheeler lane.",
-            reasons=reasons,
-        )
-
-    # 3. Falling density should hold current mitigation without over-escalating.
-    if trend.trend_state == "CLEARING":
-        priority = "LOW" if trend.level in ("Moderate", "Heavy", "Severe") else "NONE"
-        return DecisionRecommendation(
-            action_code="MAINTAIN_ACTIVE_DIVERSION_UNTIL_CLEAR",
-            priority=priority,
-            summary="Congestion is clearing; keep active lane split until density reaches Free Flow.",
-            reasons=reasons,
-        )
-
-    # 4. Constant density with moving vehicles = steady inflow/outflow equilibrium.
-    if trend.trend_state == "STEADY_FLOW":
-        if trend.level in ("Heavy", "Severe"):
-            return DecisionRecommendation(
-                action_code="MONITOR_HIGH_THROUGHPUT_EQUILIBRIUM",
-                priority="MEDIUM",
-                summary="High throughput equilibrium (inflow ~= outflow); keep gate marshals alert.",
-                reasons=reasons,
-            )
-        if trend.level == "Moderate":
-            return DecisionRecommendation(
-                action_code="MONITOR_EQUILIBRIUM_FLOW",
-                priority="LOW",
-                summary="Moderate steady flow; continue sampling every 4s without intervention.",
-                reasons=reasons,
-            )
-        return DecisionRecommendation(
-            action_code="MAINTAIN_NORMAL_OPS",
-            priority="NONE",
-            summary="Free-flow steady traffic; maintain standard gate operations.",
-            reasons=reasons,
-        )
-
-    return DecisionRecommendation(
-        action_code="COLLECT_NEXT_SNAPSHOT",
-        priority="LOW",
-        summary="Awaiting 2+ snapshots (5-10s apart) to establish density trend.",
-        reasons=reasons,
-    )
 
 
 def recommend_gate_actions(
@@ -125,7 +28,7 @@ def recommend_gate_actions(
     dropoff_dwell_sec: float,
     buffer_capacity_pcu: float = 15.0,
 ) -> DecisionRecommendation:
-    """Legacy CongestionMetrics recommendation helper retained for compatibility."""
+    """Produce a fast deterministic action recommendation for Atria's gate."""
     if metrics.congestion_index is None or metrics.level == "No Data":
         return DecisionRecommendation(
             action_code="CHECK_INPUT_SOURCE",
