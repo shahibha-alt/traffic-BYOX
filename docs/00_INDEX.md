@@ -4,6 +4,7 @@ Single source of truth for **CampusFlow (`traffic-BYOX`)** documentation, organi
 
 | Folder | Purpose | Current Files |
 |---|---|---|
+| `05_PROJECT_PLAN/` | End-to-end stage-by-stage project plan (Docs to P3) | [project-plan.md](05_PROJECT_PLAN/project-plan.md) |
 | `10_DISCOVERY/` | Atria gate problem framing, clip conventions, field-count template | [DISCOVERY.md](10_DISCOVERY/DISCOVERY.md), [atria-gate-field-counts.csv](10_DISCOVERY/atria-gate-field-counts.csv) |
 | `20_ACTIVE_SPECS/` | Locked P1 Product Requirements Document (PRD) | [prd.md](20_ACTIVE_SPECS/prd.md) |
 | `30_ARCHITECTURE/` | P1 pipeline architecture, math model, decision engine design | [design-doc.md](30_ARCHITECTURE/design-doc.md) |
