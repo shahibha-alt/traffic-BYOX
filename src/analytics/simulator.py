@@ -1,37 +1,17 @@
-"""Density-trend simulation & plotting CLI for CampusFlow P1.
-
-Simulates congestion use cases using timestamped FrameSnapshot records
-(~15 images/minute at 4.0 s interval) and pure traffic numbers, or ingests
-detection batch JSON from src/vision/static_detector.py.
-"""
-
 from __future__ import annotations
-
 import argparse
 import csv
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from src.analytics.congestion_model import (
-    analyze_density_trend,
-    evaluate_frame_congestion,
-    step_queue_dynamics,
-)
-from src.analytics.data_model import (
-    CONGESTION_USE_CASES,
-    FrameSnapshot,
-    build_use_case_snapshots,
-)
-from src.analytics.decision_engine import (
-    recommend_from_trend,
-    recommend_gate_actions,
-)
+from src.analytics.congestion_model import (analyze_density_trend,evaluate_frame_congestion,step_queue_dynamics,)
+from src.analytics.data_model import (CONGESTION_USE_CASES,FrameSnapshot,build_use_case_snapshots,)
+from src.analytics.decision_engine import (recommend_from_trend,recommend_gate_actions,)
 
 
 @dataclass(frozen=True)

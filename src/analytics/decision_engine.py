@@ -1,15 +1,6 @@
-"""Fast deterministic ('Type One') gate decision recommendation engine.
-
-Translates DensityTrendResult (fixed-viewport density, 5-10 s delta, 30 s-2 min
-trend, and 2-3 frame stagnation state) or CongestionMetrics into immediate,
-explainable gate recommendations without LLM latency.
-"""
-
 from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import List
-
 from src.analytics.congestion_model import CongestionMetrics
 from src.analytics.data_model import DensityTrendResult
 
@@ -17,7 +8,6 @@ from src.analytics.data_model import DensityTrendResult
 @dataclass(frozen=True)
 class DecisionRecommendation:
     """Targeted gate-management recommendation with priority and rationale."""
-
     action_code: str
     priority: str  # NONE, LOW, MEDIUM, HIGH, CRITICAL
     summary: str
