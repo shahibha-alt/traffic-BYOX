@@ -1,12 +1,4 @@
-"""Core data model and congestion use-case scenarios for CampusFlow P1.
-
-Represents timestamped fixed-viewport snapshots (~15 images/minute) from either
-pure traffic-number simulations or OpenCV picture detections, decoupled from
-video codecs and perspective distance measurements.
-"""
-
 from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -32,7 +24,6 @@ CONGESTION_USE_CASES: Dict[str, str] = {
 @dataclass(frozen=True)
 class VehiclePlacement:
     """Normalized vehicle/pedestrian placement inside a fixed camera viewport."""
-
     label: str
     center_xy: Tuple[float, float]  # Normalized (cx, cy) in [0.0, 1.0]
     area_px: float = 0.0
@@ -42,7 +33,6 @@ class VehiclePlacement:
 @dataclass(frozen=True)
 class FrameSnapshot:
     """Timestamped snapshot of fixed-viewport traffic counts and placements."""
-
     timestamp_sec: float
     viewport_area_px: float
     counts_by_class: Dict[str, int]
@@ -84,7 +74,6 @@ class FrameSnapshot:
                     bbox=bbox,
                 )
             )
-
         return cls(
             timestamp_sec=float(timestamp_sec),
             viewport_area_px=viewport_area,
@@ -137,7 +126,6 @@ class FrameSnapshot:
 @dataclass(frozen=True)
 class DensityTrendResult:
     """Density, 5-10 s delta, 30 s-2 min trend, and stagnation assessment."""
-
     timestamp_sec: float
     density_index: Optional[float]
     level: str

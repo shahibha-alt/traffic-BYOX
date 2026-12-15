@@ -1,41 +1,19 @@
-"""Fixed-viewport density, frame-to-frame trend, and stagnation congestion model.
-
-Supports:
-1. Mentor-guided timestamped snapshot density + 5-10 s delta + 30 s-2 min
-   trend + 2-3 frame stagnation vs. steady-flow disambiguation (no distance math).
-2. Backward-compatible frame/queue helpers (evaluate_frame_congestion,
-   step_queue_dynamics) used by existing tests and scripts.
-"""
-
 from __future__ import annotations
-
 from dataclasses import dataclass
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-
 from src.analytics.data_model import DensityTrendResult, FrameSnapshot, VehiclePlacement
 
 # Relative road-space footprint weights for demand classes (excludes gates/roads).
-DEMAND_WEIGHTS: Dict[str, float] = {
-    "people": 0.25,
-    "scooters": 0.50,
-    "motorbikes": 0.60,
-    "cars": 1.50,
-}
+DEMAND_WEIGHTS: Dict[str, float] = {"people": 0.25,"scooters": 0.50,"motorbikes": 0.60,"cars": 1.50,}
 
 # Pixel-area impact multipliers when computing effective occupied road area.
-AREA_IMPACT_MULTIPLIERS: Dict[str, float] = {
-    "people": 0.60,
-    "scooters": 0.90,
-    "motorbikes": 1.00,
-    "cars": 1.25,
-}
+AREA_IMPACT_MULTIPLIERS: Dict[str, float] = {"people": 0.60,"scooters": 0.90,"motorbikes": 1.00,"cars": 1.25,}
 
 
 @dataclass(frozen=True)
 class CongestionMetrics:
     """Computed congestion indicators for a single frame or time step."""
-
     congestion_index: Optional[float]
     level: str
     area_occupancy_ratio: float
@@ -61,16 +39,13 @@ def compute_weighted_demand(counts_by_class: Dict[str, int]) -> Tuple[float, str
     """Compute total PCU-weighted demand and identify the top contributor."""
     total_pcu = 0.0
     contributions: Dict[str, float] = {}
-
     for cls, weight in DEMAND_WEIGHTS.items():
         count = max(0, int(counts_by_class.get(cls, 0)))
         contribution = count * weight
         contributions[cls] = contribution
         total_pcu += contribution
-
     if total_pcu <= 0.0:
         return 0.0, "none"
-
     dominant = max(contributions.items(), key=lambda item: item[1])[0]
     return round(total_pcu, 4), dominant
 
@@ -81,27 +56,18 @@ def compute_frame_density(
     area_weight: float = 0.45,
     count_weight: float = 0.55,
 ) -> Tuple[Optional[float], float, str]:
-    """Compute normalized fixed-viewport density in [0.0, 1.0] without distance math.
-
-    Returns ``(density_index, weighted_pcu, dominant_class)``. When ``snapshot``
-    is missing or ``viewport_area_px <= 0``, returns ``(None, 0.0, "none")``.
-    """
     if snapshot is None or snapshot.viewport_area_px <= 0.0 or viewport_capacity_pcu <= 0.0:
         return None, 0.0, "none"
-
     weighted_pcu, dominant_class = compute_weighted_demand(snapshot.counts_by_class)
     count_ratio = min(1.0, weighted_pcu / float(viewport_capacity_pcu))
-
     weighted_area_px = 0.0
     for placement in snapshot.placements:
         mult = AREA_IMPACT_MULTIPLIERS.get(placement.label, 0.0)
         weighted_area_px += max(0.0, placement.area_px) * mult
-
     area_ratio = min(1.0, weighted_area_px / float(snapshot.viewport_area_px))
     w_sum = area_weight + count_weight
     norm_a = area_weight / w_sum if w_sum > 0 else 0.45
     norm_c = count_weight / w_sum if w_sum > 0 else 0.55
-
     density = round(min(1.0, max(0.0, norm_a * area_ratio + norm_c * count_ratio)), 4)
     return density, weighted_pcu, dominant_class
 
@@ -123,22 +89,14 @@ def estimate_stagnation_ratio(
     lookback_frames: int = 3,
     displacement_threshold: float = 0.03,
 ) -> float:
-    """Estimate fraction of vehicles stationary across 2-3 consecutive frames.
-
-    Comparing normalized viewport coordinates across 2-3 timestamped snapshots
-    distinguishes stagnant gridlock from steady moving traffic without tracking IDs.
-    """
     if len(snapshots) < 2:
         return 0.0
-
     window = snapshots[-max(2, lookback_frames) :]
     latest = window[-1]
     if not latest.placements:
         return 0.0
-
     prior_frames = window[:-1]
     stagnant_count = 0
-
     for placement in latest.placements:
         displacements = [
             _nearest_displacement(placement, prev.placements)
@@ -147,7 +105,6 @@ def estimate_stagnation_ratio(
         # Vehicle is stagnant only if it stayed within threshold in every checked prior frame.
         if all(d is not None and d <= displacement_threshold for d in displacements):
             stagnant_count += 1
-
     return round(stagnant_count / len(latest.placements), 4)
 
 
@@ -172,15 +129,8 @@ def estimate_clearance_time_min(
     trend_state: str,
     base_clearance_pcu_per_min: float = 6.0,
 ) -> float:
-    """Estimate gate clearance time in minutes from fixed-viewport load and trend.
-
-    Uses fixed-viewport PCU load divided by effective gate throughput (without
-    perspective distance measurement). Stagnant gridlock reduces effective
-    throughput until the obstruction clears.
-    """
     if weighted_count_pcu <= 0.0:
         return 0.0
-
     rate = max(0.5, float(base_clearance_pcu_per_min))
     if trend_state == "STAGNANT":
         rate *= 0.45
@@ -211,13 +161,11 @@ def analyze_density_trend(
             stagnation_ratio=0.0,
             dominant_class="none",
         )
-
     ordered = sorted(snapshots, key=lambda s: s.timestamp_sec)
     latest = ordered[-1]
     latest_density, latest_pcu, dominant_class = compute_frame_density(
         latest, viewport_capacity_pcu=viewport_capacity_pcu
     )
-
     if latest_density is None:
         return DensityTrendResult(
             timestamp_sec=latest.timestamp_sec,
@@ -230,7 +178,6 @@ def analyze_density_trend(
             stagnation_ratio=0.0,
             dominant_class="none",
         )
-
     valid_series: List[Tuple[float, float]] = []
     valid_snapshots: List[FrameSnapshot] = []
     for snap in ordered:
@@ -238,7 +185,6 @@ def analyze_density_trend(
         if dens is not None:
             valid_series.append((snap.timestamp_sec, dens))
             valid_snapshots.append(snap)
-
     if len(valid_series) < 2:
         return DensityTrendResult(
             timestamp_sec=latest.timestamp_sec,
@@ -252,7 +198,6 @@ def analyze_density_trend(
             dominant_class=dominant_class,
             estimated_clearance_min=estimate_clearance_time_min(latest_pcu, "INSUFFICIENT_HISTORY"),
         )
-
     # Pick reference frame closest to short_lag_sec (5-10 s earlier) for delta density.
     target_ref_time = latest.timestamp_sec - short_lag_sec
     prior_points = valid_series[:-1]
@@ -329,23 +274,18 @@ def evaluate_frame_congestion(
             weighted_demand_pcu=0.0,
             dominant_class="none",
         )
-
     counts = detection_record.get("counts_by_class", {})
     weighted_pcu, dominant_class = compute_weighted_demand(counts)
-
     weighted_area_px = 0.0
     for det in detection_record.get("detections", []):
         label = det.get("label", "")
         if label in AREA_IMPACT_MULTIPLIERS:
             weighted_area_px += max(0.0, float(det.get("area_px", 0.0))) * AREA_IMPACT_MULTIPLIERS[label]
-
     area_ratio = min(1.0, weighted_area_px / available_area)
     queue_ratio = min(1.0, max(0.0, float(queue_pcu)) / float(buffer_capacity_pcu))
-
     weight_sum = area_weight + queue_weight
     norm_area_w = area_weight / weight_sum if weight_sum > 0 else 0.6
     norm_queue_w = queue_weight / weight_sum if weight_sum > 0 else 0.4
-
     ci = round(min(1.0, max(0.0, norm_area_w * area_ratio + norm_queue_w * queue_ratio)), 4)
     return CongestionMetrics(
         congestion_index=ci,

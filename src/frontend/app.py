@@ -1,15 +1,7 @@
-"""Interactive Streamlit presentation dashboard for CampusFlow (traffic-BYOX) P1.
-
-Run from the repository root:
-    streamlit run src/frontend/app.py
-"""
-
 from __future__ import annotations
-
 from pathlib import Path
 import sys
 import tempfile
-
 import cv2
 import matplotlib.pyplot as plt
 import streamlit as st
@@ -18,7 +10,6 @@ import streamlit as st
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-
 from src.analytics.data_model import CONGESTION_USE_CASES
 from src.analytics.simulator import (
     simulate_density_trend_use_case,
@@ -78,12 +69,10 @@ def _render_use_case_tab() -> None:
     c2.metric("Congestion Level", last.level)
     c3.metric("Trend State", last.trend_state)
     c4.metric("Stagnation Ratio", f"{last.stagnation_ratio:.2f}")
-
     _render_recommendation_banner(last.priority, last.action_code, last.recommendation)
     fig = _plot_trend_series(steps, f"Use Case: {selected_case}")
     st.pyplot(fig)
     plt.close(fig)
-
     with st.expander("View timestamped snapshot table"):
         st.dataframe([s.__dict__ for s in steps], use_container_width=True)
 
@@ -94,7 +83,6 @@ def _render_what_if_tab() -> None:
         "Adjust vehicle counts and toggle whether vehicles move between 4-second snapshots "
         "to demonstrate stagnant gridlock vs. steady equilibrium at identical density."
     )
-
     col_a, col_b, col_c, col_d = st.columns(4)
     cars = col_a.slider("Cars", 0, 14, 6)
     motorbikes = col_b.slider("Motorbikes", 0, 14, 4)
@@ -110,13 +98,11 @@ def _render_what_if_tab() -> None:
         stationary=stationary,
     )
     last = steps[-1]
-
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Density Index", f"{last.density_index:.2f}" if last.density_index is not None else "No Data")
     m2.metric("Level", last.level)
     m3.metric("Trend State", last.trend_state)
     m4.metric("Stagnation Ratio", f"{last.stagnation_ratio:.2f}")
-
     _render_recommendation_banner(rec.priority, rec.action_code, rec.summary)
     st.write("**Decision Rationale:**", " | ".join(rec.reasons))
 
@@ -127,33 +113,27 @@ def _render_picture_pipeline_tab() -> None:
         "Loads sample gate images from data/sample_images/ (or generates 10 demo frames), "
         "runs OpenCV detection with PRD per-class BGR box colors, and feeds FrameSnapshots into the analytics engine."
     )
-
     use_demo = st.checkbox("Use generated demo frames if data/sample_images/ has no photos", value=True)
     sample_dir = REPO_ROOT / "data" / "sample_images"
     out_dir = REPO_ROOT / "outputs" / "detections"
-
     if st.button("Run Static Picture Detection & Analytics", type="primary"):
         with tempfile.TemporaryDirectory() as tmp_dir:
             existing_imgs = [
                 p for p in sample_dir.iterdir()
                 if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png", ".bmp"}
             ] if sample_dir.is_dir() else []
-
             active_input = sample_dir if existing_imgs else Path(tmp_dir)
             if not existing_imgs:
                 if not use_demo:
                     st.warning("No images found in data/sample_images/. Enable demo frames or add sample photos.")
                     return
                 generate_demo_images(active_input, count=10)
-
             detector = StaticObjectDetector(cascade_dir=REPO_ROOT / "models" / "cascades")
             summary = detector.process_batch(active_input, out_dir, limit=10)
             trend_steps = simulate_from_detection_batch(out_dir / "batch_summary.json", interval_sec=4.0)
             last = trend_steps[-1]
-
             st.success(f"Processed {summary['total_images']} snapshot(s) from {active_input}")
             _render_recommendation_banner(last.priority, last.action_code, last.recommendation)
-
             cols = st.columns(2)
             for idx, record in enumerate(summary["images"][:4]):
                 img_path = out_dir / record["annotated_image"]
@@ -161,7 +141,6 @@ def _render_picture_pipeline_tab() -> None:
                 if bgr is not None:
                     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
                     cols[idx % 2].image(rgb, caption=f"{record['image']} — {record['counts_by_class']}")
-
             st.markdown("**PRD Per-Class BGR Colors:** " + ", ".join(f"`{k}`={v}" for k, v in CLASS_COLORS.items()))
 
 
@@ -172,7 +151,6 @@ def main() -> None:
         "Fixed-viewport density | 5-10 s delta & 30 s-2 min trend | "
         "2-3 frame stagnation disambiguation | Fast deterministic gate decisions"
     )
-
     tab1, tab2, tab3 = st.tabs(
         ["Use-Case Simulator", "What-If Playground", "Picture Detection Pipeline"]
     )
