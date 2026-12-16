@@ -1,7 +1,6 @@
 """Database and processing helpers for the CampusFlow FastAPI backend."""
 
 from __future__ import annotations
-
 import json
 import os
 import shutil
@@ -12,7 +11,6 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
-
 from fastapi import UploadFile
 
 API_DIR = Path(__file__).resolve().parent
@@ -24,7 +22,10 @@ IMAGES_DIR = UPLOADS_DIR / "images"
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.vision.parking_analyzer import analyze_parking_video  # noqa: E402
+from src.vision.parking_analyzer import (  # noqa: E402
+    analyze_parking_image,
+    analyze_parking_video,
+)
 from src.vision.traffic_analyzer import (  # noqa: E402
     analyze_traffic_image,
     analyze_traffic_video,
@@ -127,6 +128,19 @@ def init_db() -> None:
                 processed_at TEXT NOT NULL,
                 FOREIGN KEY (image_id) REFERENCES images(image_id) ON DELETE CASCADE
             );
+
+            CREATE TABLE IF NOT EXISTS image_parking_analytics (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                image_id TEXT NOT NULL,
+                total_spaces INTEGER NOT NULL,
+                occupied_spaces INTEGER NOT NULL,
+                available_spaces INTEGER NOT NULL,
+                occupancy_percentage REAL NOT NULL,
+                frames_processed INTEGER NOT NULL,
+                engine TEXT NOT NULL,
+                processed_at TEXT NOT NULL,
+                FOREIGN KEY (image_id) REFERENCES images(image_id) ON DELETE CASCADE
+            );
             """
         )
 
@@ -138,7 +152,6 @@ def resolve_category(filename: str, category: str | None = None) -> str:
         if normalized not in VALID_CATEGORIES:
             raise ValueError("category must be 'traffic' or 'parking'")
         return normalized
-
     return "parking" if "parking" in filename.lower() else "traffic"
 
 
@@ -149,17 +162,13 @@ def save_uploaded_video(
     raw_name = upload_file.filename or "video.mp4"
     safe_name = os.path.basename(raw_name).strip() or "video.mp4"
     resolved_category = resolve_category(safe_name, category)
-
     target_dir = UPLOADS_DIR / resolved_category
     target_dir.mkdir(parents=True, exist_ok=True)
     target_path = target_dir / safe_name
-
     with target_path.open("wb") as buffer:
         shutil.copyfileobj(upload_file.file, buffer)
-
     rel_path = target_path.relative_to(PROJECT_ROOT).as_posix()
     uploaded_at = _utc_now_iso()
-
     with get_connection() as conn:
         cursor = conn.execute(
             """
@@ -169,7 +178,6 @@ def save_uploaded_video(
             (safe_name, resolved_category, rel_path, uploaded_at),
         )
         video_id = int(cursor.lastrowid)
-
     return {
         "id": video_id,
         "video_id": video_id,
@@ -186,16 +194,13 @@ def list_videos(category: str | None = None) -> list[dict[str, Any]]:
     """Retrieve all uploaded video records, optionally filtered by category."""
     query = "SELECT id, filename, category, file_path, status, uploaded_at FROM videos"
     params: tuple[Any, ...] = ()
-
     if category is not None and category.strip():
         normalized = category.strip().lower()
         if normalized not in VALID_CATEGORIES:
             raise ValueError("category must be 'traffic' or 'parking'")
         query += " WHERE category = ?"
         params = (normalized,)
-
     query += " ORDER BY id DESC"
-
     with get_connection() as conn:
         rows = conn.execute(query, params).fetchall()
     return [dict(row) for row in rows]
@@ -214,10 +219,8 @@ def get_video_details(video_id: int) -> dict[str, Any] | None:
             "SELECT id, filename, category, file_path, status, uploaded_at FROM videos WHERE id = ?",
             (video_id,),
         ).fetchone()
-
         if video_row is None:
             return None
-
         traffic_row = conn.execute(
             """
             SELECT id, video_id, total_unique_vehicles, incoming_count, outgoing_count,
@@ -230,7 +233,6 @@ def get_video_details(video_id: int) -> dict[str, Any] | None:
             """,
             (video_id,),
         ).fetchone()
-
         parking_row = conn.execute(
             """
             SELECT id, video_id, total_spaces, occupied_spaces, available_spaces,
@@ -242,7 +244,6 @@ def get_video_details(video_id: int) -> dict[str, Any] | None:
             """,
             (video_id,),
         ).fetchone()
-
     result = dict(video_row)
     result["traffic_analytics"] = (
         _serialize_traffic_row(traffic_row) if traffic_row is not None else None
@@ -265,14 +266,11 @@ def process_traffic(video_id: int) -> dict[str, Any]:
     video = get_video_details(video_id)
     if video is None:
         raise LookupError(f"Video {video_id} not found")
-
     abs_path = _resolve_video_path(video["file_path"])
     if not abs_path.exists():
         raise FileNotFoundError(f"Video file missing on disk: {video['file_path']}")
-
     metrics = analyze_traffic_video(str(abs_path))
     processed_at = _utc_now_iso()
-
     with get_connection() as conn:
         cursor = conn.execute(
             """
@@ -508,12 +506,27 @@ def get_image_details(image_id: str) -> dict[str, Any] | None:
             (image_id,),
         ).fetchone()
 
+        parking_row = conn.execute(
+            """
+            SELECT id, image_id, total_spaces, occupied_spaces, available_spaces,
+                   occupancy_percentage, frames_processed, engine, processed_at
+            FROM image_parking_analytics
+            WHERE image_id = ?
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (image_id,),
+        ).fetchone()
+
     result = dict(image_row)
     result["file_url"] = f"/images/{image_id}/file"
     result["traffic_analytics"] = (
         _serialize_image_analytics_row(analytics_row)
         if analytics_row is not None
         else None
+    )
+    result["parking_analytics"] = (
+        dict(parking_row) if parking_row is not None else None
     )
     return result
 
@@ -558,6 +571,57 @@ def process_traffic_image(image_id: str) -> dict[str, Any]:
                 metrics["traffic_density"],
                 metrics["congestion_level"],
                 json.dumps(metrics["detections"]),
+                metrics["engine"],
+                processed_at,
+            ),
+        )
+        conn.execute(
+            "UPDATE images SET status = 'processed' WHERE image_id = ?",
+            (image_id,),
+        )
+        analytics_id = int(cursor.lastrowid)
+
+    return {
+        "analytics_id": analytics_id,
+        "image_id": image_id,
+        "filename": image["filename"],
+        "processed_at": processed_at,
+        **metrics,
+    }
+
+
+def process_parking_image(image_id: str, total_spaces: int = 10) -> dict[str, Any]:
+    """Run parking occupancy analysis on a stored image and persist analytics."""
+    if total_spaces <= 0:
+        raise ValueError("total_spaces must be greater than 0")
+
+    image = get_image_details(image_id)
+    if image is None:
+        raise LookupError(f"Image {image_id} not found")
+
+    abs_path = _resolve_video_path(image["file_path"])
+    if not abs_path.exists():
+        raise FileNotFoundError(f"Image file missing on disk: {image['file_path']}")
+
+    metrics = analyze_parking_image(str(abs_path), total_spaces=total_spaces)
+    processed_at = _utc_now_iso()
+
+    with get_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO image_parking_analytics (
+                image_id, total_spaces, occupied_spaces, available_spaces,
+                occupancy_percentage, frames_processed, engine, processed_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                image_id,
+                metrics["total_spaces"],
+                metrics["occupied_spaces"],
+                metrics["available_spaces"],
+                metrics["occupancy_percentage"],
+                metrics["frames_processed"],
                 metrics["engine"],
                 processed_at,
             ),

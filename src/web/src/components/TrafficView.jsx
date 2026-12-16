@@ -11,8 +11,10 @@ import {
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
+import { campusFlowApi } from '../api/campusflow';
 import { ClassificationBreakdown } from './Charts';
 import { evaluateBackendTrafficWithByox } from '../utils/byoxEngine';
+import { buildMediaItems } from '../utils/mediaItems';
 import {
   congestionBadgeClass,
   engineLabel,
@@ -20,19 +22,52 @@ import {
 } from '../utils/formatters';
 
 export default function TrafficView({
-  videos,
-  selectedVideoId,
-  onSelectVideo,
+  videos = [],
+  images = [],
+  apiBaseUrl,
+  selectedMediaKey,
+  onSelectMedia,
   onRunTraffic,
+  onProcessImage,
   processingId,
-  localPreviewUrls,
+  processingImageId,
+  localPreviewUrls = {},
+  localImageUrls = {},
 }) {
-  const trafficVideos = videos.filter((v) => v.category === 'traffic');
-  const activeVideo =
-    trafficVideos.find((v) => v.id === selectedVideoId) || trafficVideos[0] || null;
-  const analytics = activeVideo?.traffic_analytics || null;
+  const allItems = buildMediaItems(videos, images);
+  const sortedItems = [...allItems].sort((a, b) => {
+    const aScore = (a.traffic_analytics ? 2 : 0) + (a.category === 'traffic' ? 1 : 0);
+    const bScore = (b.traffic_analytics ? 2 : 0) + (b.category === 'traffic' ? 1 : 0);
+    return bScore - aScore;
+  });
+
+  const activeItem =
+    sortedItems.find((item) => item.mediaKey === selectedMediaKey) ||
+    sortedItems[0] ||
+    null;
+  const analytics = activeItem?.traffic_analytics || null;
   const byoxAssessment = evaluateBackendTrafficWithByox(analytics);
-  const isProcessing = activeVideo && processingId === activeVideo.id;
+  const isImage = activeItem?.mediaType === 'image';
+  const isProcessing = activeItem
+    ? isImage
+      ? processingImageId === activeItem.id
+      : processingId === activeItem.id
+    : false;
+
+  const runAnalysis = () => {
+    if (!activeItem) return;
+    if (activeItem.mediaType === 'image') {
+      onProcessImage(activeItem.id);
+    } else {
+      onRunTraffic(activeItem.id);
+    }
+  };
+
+  const previewImageSrc =
+    activeItem && isImage
+      ? localImageUrls[activeItem.id] ||
+        campusFlowApi.getImageFileUrl(activeItem.id, apiBaseUrl)
+      : '';
 
   const incoming = analytics?.incoming_count || 0;
   const outgoing = analytics?.outgoing_count || 0;
@@ -56,39 +91,44 @@ export default function TrafficView({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 13, fontWeight: 600, color: '#475569' }}>
-            Traffic Video:
+            Traffic Media:
           </span>
           <select
             className="select"
-            value={activeVideo?.id || ''}
-            onChange={(e) => onSelectVideo(Number(e.target.value))}
-            disabled={trafficVideos.length === 0}
-            style={{ minWidth: 260 }}
+            value={activeItem?.mediaKey || ''}
+            onChange={(e) => onSelectMedia(e.target.value)}
+            disabled={sortedItems.length === 0}
+            style={{ minWidth: 280 }}
           >
-            {trafficVideos.length === 0 ? (
-              <option value="">No traffic videos uploaded yet</option>
+            {sortedItems.length === 0 ? (
+              <option value="">No videos or images uploaded yet</option>
             ) : (
-              trafficVideos.map((v) => (
-                <option key={v.id} value={v.id}>
-                  #{v.id} — {v.filename} ({v.status})
+              sortedItems.map((item) => (
+                <option key={item.mediaKey} value={item.mediaKey}>
+                  [{item.mediaType === 'image' ? 'Image' : 'Video'}] {item.filename} ({item.status})
                 </option>
               ))
             )}
           </select>
 
-          {activeVideo && (
-            <span className={`badge badge-${activeVideo.status}`}>
-              {activeVideo.status}
-            </span>
+          {activeItem && (
+            <>
+              <span className={`badge badge-${activeItem.category}`}>
+                {activeItem.category}
+              </span>
+              <span className={`badge badge-${activeItem.status}`}>
+                {activeItem.status}
+              </span>
+            </>
           )}
         </div>
 
-        {activeVideo && (
+        {activeItem && (
           <button
             type="button"
             className="btn btn-primary"
             disabled={isProcessing}
-            onClick={() => onRunTraffic(activeVideo.id)}
+            onClick={runAnalysis}
           >
             {isProcessing ? (
               <>
@@ -110,29 +150,28 @@ export default function TrafficView({
         )}
       </div>
 
-      {!activeVideo ? (
+      {!activeItem ? (
         <div className="card empty-state">
           <Car size={36} color="#94a3b8" />
-          <h3>No Traffic Videos Available</h3>
+          <h3>No Uploads Available Yet</h3>
           <p>
-            Upload a traffic recording from the Video Acquisition tab or switch to Demo
-            Preview mode to inspect vehicle tracking and congestion analytics.
+            Upload any video or image from Media Acquisition (or enable Demo Preview) to
+            inspect vehicle detection, classification charts, and BYOX congestion graphs.
           </p>
         </div>
       ) : !analytics ? (
         <div className="card empty-state">
           <Activity size={36} color="#2563eb" />
-          <h3>Ready to Process: {activeVideo.filename}</h3>
+          <h3>Ready to Process: {activeItem.filename}</h3>
           <p>
-            This video is stored at <code className="mono">{activeVideo.file_path}</code>.
-            Run the YOLO + ByteTrack pipeline to extract vehicle counts, direction flow,
-            classification, and congestion level.
+            Stored at <code className="mono">{activeItem.file_path}</code>. Run AI detection
+            to populate vehicle counts, classification charts, and congestion graphs.
           </p>
           <button
             type="button"
             className="btn btn-primary"
             disabled={isProcessing}
-            onClick={() => onRunTraffic(activeVideo.id)}
+            onClick={runAnalysis}
           >
             {isProcessing ? (
               <>
@@ -309,7 +348,7 @@ export default function TrafficView({
               >
                 <span>
                   <Film size={13} style={{ verticalAlign: 'text-bottom', marginRight: 5 }} />
-                  {activeVideo.file_path}
+                  {activeItem.file_path}
                 </span>
                 <span>Processed {formatDateTime(analytics.processed_at)}</span>
               </div>
@@ -399,20 +438,42 @@ export default function TrafficView({
             </div>
           )}
 
-          {localPreviewUrls[activeVideo.id] && (
+          {!isImage && localPreviewUrls[activeItem.id] && (
             <div className="card">
               <div className="card-header">
                 <div>
                   <h2 className="card-title">Uploaded Footage Preview</h2>
-                  <p className="card-subtitle">Local browser playback of {activeVideo.filename}</p>
+                  <p className="card-subtitle">Local browser playback of {activeItem.filename}</p>
                 </div>
               </div>
               <video
                 controls
-                src={localPreviewUrls[activeVideo.id]}
+                src={localPreviewUrls[activeItem.id]}
                 style={{
                   width: '100%',
                   maxHeight: 380,
+                  borderRadius: 10,
+                  background: '#0b1220',
+                }}
+              />
+            </div>
+          )}
+
+          {isImage && previewImageSrc && (
+            <div className="card">
+              <div className="card-header">
+                <div>
+                  <h2 className="card-title">Uploaded Image Snapshot</h2>
+                  <p className="card-subtitle">{activeItem.filename}</p>
+                </div>
+              </div>
+              <img
+                src={previewImageSrc}
+                alt={activeItem.filename}
+                style={{
+                  width: '100%',
+                  maxHeight: 420,
+                  objectFit: 'contain',
                   borderRadius: 10,
                   background: '#0b1220',
                 }}

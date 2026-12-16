@@ -1,9 +1,7 @@
 """Vehicle detection module using YOLO with an OpenCV motion-contour fallback."""
 
 from __future__ import annotations
-
 from typing import Any
-
 import cv2
 import numpy as np
 

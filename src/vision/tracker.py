@@ -1,12 +1,9 @@
 """Vehicle tracking module using ByteTrack (via Ultralytics) with centroid IoU fallback."""
 
 from __future__ import annotations
-
 import math
 from typing import Any
-
 import numpy as np
-
 from src.vision.yolo_detector import VEHICLE_CLASS_MAP, VehicleDetector
 
 

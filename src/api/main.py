@@ -1,20 +1,16 @@
 """FastAPI application for CampusFlow Traffic and Parking Analytics."""
 
 from __future__ import annotations
-
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
-
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-
 from src.api import functions  # noqa: E402
 
 
@@ -180,6 +176,20 @@ def process_traffic_image(image_id: str) -> dict[str, Any]:
     """Run YOLO vehicle detection on an uploaded image."""
     try:
         return functions.process_traffic_image(image_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/parking/process-image/{image_id}")
+def process_parking_image(
+    image_id: str,
+    total_spaces: int = Query(default=10, ge=1),
+) -> dict[str, Any]:
+    """Run parking occupancy analytics on an uploaded image."""
+    try:
+        return functions.process_parking_image(image_id, total_spaces=total_spaces)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (FileNotFoundError, ValueError) as exc:

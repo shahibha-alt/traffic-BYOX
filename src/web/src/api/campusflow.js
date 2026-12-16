@@ -142,4 +142,13 @@ export const campusFlowApi = {
       baseUrl,
     );
   },
+
+  processParkingImage(imageId, totalSpaces = 10, baseUrl) {
+    const spaces = Math.max(1, Number.parseInt(totalSpaces, 10) || 10);
+    return request(
+      `/parking/process-image/${encodeURIComponent(imageId)}?total_spaces=${spaces}`,
+      { method: 'POST' },
+      baseUrl,
+    );
+  },
 };

@@ -1,11 +1,8 @@
 """Traffic video analysis pipeline for CampusFlow."""
 
 from __future__ import annotations
-
 from typing import Any
-
 import cv2
-
 from src.vision.yolo_detector import VehicleDetector
 from src.vision.tracker import VehicleTracker
 
