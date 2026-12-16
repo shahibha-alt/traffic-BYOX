@@ -1,35 +1,16 @@
-"""Static image object detection for CampusFlow P1.
-
-Implements Phase 1 static image detection for the six classes required in
-docs/20_ACTIVE_SPECS/prd.md:
-    people, gates, roads, cars, motorbikes, scooters
-
-Outputs annotated images with per-class BGR bounding boxes plus structured
-JSON records consumed by src/analytics/congestion_model.py.
-"""
-
 from __future__ import annotations
-
 import argparse
 from dataclasses import asdict, dataclass
 import json
 import math
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
-
 import cv2
 import numpy as np
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp"}
 
-TARGET_CLASSES: Tuple[str, ...] = (
-    "people",
-    "gates",
-    "roads",
-    "cars",
-    "motorbikes",
-    "scooters",
-)
+TARGET_CLASSES: Tuple[str, ...] = ("people","gates","roads","cars","motorbikes","scooters",)
 
 # Exact BGR color contract from docs/20_ACTIVE_SPECS/prd.md Section 3.
 CLASS_COLORS: Dict[str, Tuple[int, int, int]] = {
@@ -53,16 +34,13 @@ DEFAULT_CASCADE_FILES: Dict[str, str] = {
 @dataclass(frozen=True)
 class Detection:
     """Single detected object or configured scene region in pixel coordinates."""
-
     label: str
     bbox: Tuple[int, int, int, int]  # (x, y, width, height)
     confidence: float
     source: str
-
     @property
     def area_px(self) -> int:
         return max(0, self.bbox[2]) * max(0, self.bbox[3])
-
     def to_dict(self) -> Dict[str, Any]:
         payload = asdict(self)
         payload["bbox"] = list(self.bbox)
@@ -87,31 +65,20 @@ def _clip_bbox(x: int, y: int, w: int, h: int, img_w: int, img_h: int) -> Tuple[
 
 class StaticObjectDetector:
     """Offline OpenCV static image detector with per-class color rendering."""
-
     def __init__(
         self,
         cascade_dir: Optional[str | Path] = None,
         roi_config: Optional[Dict[str, List[float]]] = None,
         enable_hog_people: bool = True,
     ) -> None:
-        """Initialize OpenCV detectors and optional static gate/road ROIs.
-
-        Args:
-            cascade_dir: Optional directory containing Haar cascade XML files.
-            roi_config: Optional normalized [x, y, w, h] ratios for static
-                ``gates`` and ``roads`` scene regions on fixed camera views.
-            enable_hog_people: Enable built-in OpenCV HOG+SVM pedestrian detector.
-        """
         self.hog = None
-        if enable_hog_people:
+        if enable_hog_people and hasattr(cv2, "HOGDescriptor"):
             hog = cv2.HOGDescriptor()
             hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
             self.hog = hog
-
-        self.cascades: Dict[str, cv2.CascadeClassifier] = {}
-        if cascade_dir is not None:
+        self.cascades: Dict[str, Any] = {}
+        if cascade_dir is not None and hasattr(cv2, "CascadeClassifier"):
             self._load_cascades(Path(cascade_dir))
-
         # Default fixed-view ROIs cover lower road area and upper-center gate throat.
         self.roi_config: Dict[str, List[float]] = roi_config or {
             "roads": [0.05, 0.40, 0.90, 0.55],
@@ -127,15 +94,12 @@ class StaticObjectDetector:
                 classifier = cv2.CascadeClassifier(str(xml_path))
                 if not classifier.empty():
                     self.cascades[label] = classifier
-
     def detect_frame(self, frame: np.ndarray) -> List[Detection]:
         """Run static OpenCV detection on a single BGR image array."""
         if frame is None or frame.size == 0:
             raise ValueError("Input frame is empty or invalid")
-
         img_h, img_w = frame.shape[:2]
         detections: List[Detection] = []
-
         # 1. Static scene regions for fixed gate/road infrastructure classes.
         for infra_label in ("roads", "gates"):
             ratio = self.roi_config.get(infra_label)
@@ -197,7 +161,6 @@ class StaticObjectDetector:
                         )
 
         return detections
-
     @staticmethod
     def annotate_frame(frame: np.ndarray, detections: Sequence[Detection]) -> np.ndarray:
         """Draw class-colored bounding boxes and labels on a copy of ``frame``."""
@@ -207,7 +170,6 @@ class StaticObjectDetector:
             color = CLASS_COLORS.get(det.label, (255, 255, 255))
             thickness = 2 if det.label not in ("roads", "gates") else 1
             cv2.rectangle(annotated, (x, y), (x + w, y + h), color, thickness)
-
             caption = f"{det.label} {det.confidence:.2f}"
             (text_w, text_h), baseline = cv2.getTextSize(caption, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
             label_y = max(text_h + 4, y)
@@ -247,11 +209,9 @@ class StaticObjectDetector:
         dest_dir.mkdir(parents=True, exist_ok=True)
         annotated_path = dest_dir / f"{source.stem}_annotated.jpg"
         cv2.imwrite(str(annotated_path), annotated)
-
         counts_by_class: Dict[str, int] = {cls: 0 for cls in TARGET_CLASSES}
         road_area_px = 0
         occupied_area_px = 0
-
         for det in detections:
             if det.label in counts_by_class:
                 counts_by_class[det.label] += 1
@@ -259,7 +219,6 @@ class StaticObjectDetector:
                 road_area_px += det.area_px
             elif det.label != "gates":
                 occupied_area_px += det.area_px
-
         record: Dict[str, Any] = {
             "image": source.name,
             "annotated_image": annotated_path.name,
@@ -270,7 +229,6 @@ class StaticObjectDetector:
             "counts_by_class": counts_by_class,
             "detections": [det.to_dict() for det in detections],
         }
-
         json_path = dest_dir / f"{source.stem}_detections.json"
         json_path.write_text(json.dumps(record, indent=2), encoding="utf-8")
         return record
@@ -285,15 +243,12 @@ class StaticObjectDetector:
         src_dir = Path(input_dir)
         if not src_dir.is_dir():
             raise FileNotFoundError(f"Input directory not found: {src_dir}")
-
         image_paths = sorted(
             p for p in src_dir.iterdir()
             if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
         )[:limit]
-
         if not image_paths:
             raise FileNotFoundError(f"No supported images found in {src_dir}")
-
         records = [self.process_image(path, output_dir) for path in image_paths]
         summary = {
             "total_images": len(records),
@@ -310,7 +265,6 @@ def generate_demo_images(output_dir: str | Path, count: int = 10) -> List[Path]:
     dest = Path(output_dir)
     dest.mkdir(parents=True, exist_ok=True)
     generated: List[Path] = []
-
     for idx in range(count):
         canvas = np.full((480, 640, 3), (210, 220, 215), dtype=np.uint8)
         # Draw road surface and gate pillars
@@ -323,7 +277,6 @@ def generate_demo_images(output_dir: str | Path, count: int = 10) -> List[Path]:
         out_path = dest / f"demo_gate_{idx + 1:02d}.jpg"
         cv2.imwrite(str(out_path), canvas)
         generated.append(out_path)
-
     return generated
 
 
@@ -345,7 +298,6 @@ def main() -> None:
     args = _build_parser().parse_args()
     if args.generate_demo:
         generate_demo_images(args.input_dir, count=args.limit)
-
     detector = StaticObjectDetector(cascade_dir=args.cascade_dir)
     summary = detector.process_batch(
         input_dir=args.input_dir,

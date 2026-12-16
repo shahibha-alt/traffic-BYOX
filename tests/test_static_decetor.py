@@ -4,10 +4,8 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-
 import cv2
 import numpy as np
-
 from src.vision.static_detector import (
     CLASS_COLORS,
     TARGET_CLASSES,
@@ -38,19 +36,15 @@ class StaticDetectorTests(unittest.TestCase):
             tmp_dir = Path(tmp)
             input_dir = tmp_dir / "samples"
             output_dir = tmp_dir / "out"
-
             generated = generate_demo_images(input_dir, count=10)
             self.assertEqual(len(generated), 10)
-
             detector = StaticObjectDetector()
             summary = detector.process_batch(input_dir, output_dir, limit=10)
-
             self.assertEqual(summary["total_images"], 10)
             summary_file = output_dir / "batch_summary.json"
             self.assertTrue(summary_file.is_file())
             parsed = json.loads(summary_file.read_text(encoding="utf-8"))
             self.assertEqual(len(parsed["images"]), 10)
-
             first = parsed["images"][0]
             self.assertGreater(first["available_road_area_px"], 0)
             self.assertTrue((output_dir / first["annotated_image"]).is_file())

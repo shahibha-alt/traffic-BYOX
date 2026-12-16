@@ -1,7 +1,6 @@
 """Unit tests for src/analytics/congestion_model.py."""
 
 import unittest
-
 from src.analytics.congestion_model import (
     classify_congestion_level,
     compute_weighted_demand,
