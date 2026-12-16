@@ -12,6 +12,7 @@ Keeps discovery, active P1 build plan & specs, P1 density-trend architecture, re
 - [30_ARCHITECTURE/CODING_STANDARDS.md](30_ARCHITECTURE/CODING_STANDARDS.md) — Python PEP 8, safety contracts, and PR quality gate
 - [HOW_TO_GUIDE.md](HOW_TO_GUIDE.md) — Installation, CLI/Streamlit commands, and troubleshooting
 - [40_RESEARCH_AND_BRAINSTORMING/research.md](40_RESEARCH_AND_BRAINSTORMING/research.md) — Image sampling debate (`15 img/min`), OpenCV, Haar cascades, and Type One notes
+- [40_RESEARCH_AND_BRAINSTORMING/phone-video-acquisition.md](40_RESEARCH_AND_BRAINSTORMING/phone-video-acquisition.md) — Phone-based video acquisition & transfer workflow
 - [50_SCRATCHPAD/README.md](50_SCRATCHPAD/README.md) — Plan-first AI scratchpad
 - `99_ARCHIVE/` — Archived stadium/city-scale specs (not active for P1)
 

@@ -27,10 +27,15 @@ traffic-BYOX/
 │   ├── 2026-12-10-mentor-session.md        # 10 Dec mentor session transcript
 │   └── 2026-12-12-mentor-session.md        # 12 Dec mentor session transcript
 ├── src/
-│   ├── vision/                             # Picture sampling & OpenCV static detection
+│   ├── vision/                             # Static OpenCV, YOLO, ByteTrack, traffic & parking analyzers
 │   ├── analytics/                          # Data model, density-trend engine, decisions, simulator
+│   ├── api/                                # FastAPI REST + SQLite backend
 │   ├── frontend/                           # Interactive Streamlit presentation dashboard
-│   └── api/                                # Reserved for P2/P3 API layer
+│   └── web/                                # React + Vite web dashboard
+├── scripts/                                # CLI camera/frame/upload helper scripts
+├── data/
+│   ├── sample_images/                      # Atria Gate sample JPG frames
+│   └── uploads/                            # Uploaded traffic/parking clips (gitignored)
 ├── tests/
 │   ├── TEST_CASES.md                       # SDLC test case matrix & quality gate
 │   └── test_*.py                           # Automated unittest / pytest suite
@@ -66,6 +71,17 @@ traffic-BYOX/
    Place up to 10 `.jpg`/`.png` gate images in `data/sample_images/` (or pass `--generate-demo` for synthetic test frames):
    ```powershell
    python -m src.vision.static_detector --input-dir data/sample_images --output-dir outputs/detections
+   ```
+
+6. **Run the FastAPI Backend & React Web Dashboard (Video & Parking Analytics):**
+   ```powershell
+   # Terminal 1: FastAPI backend (port 8001)
+   uvicorn src.api.main:app --reload --port 8001
+
+   # Terminal 2: React + Vite web dashboard (port 5173)
+   cd src/web
+   npm install
+   npm run dev
    ```
 
 See [docs/HOW_TO_GUIDE.md](docs/HOW_TO_GUIDE.md) for troubleshooting and input/output details.

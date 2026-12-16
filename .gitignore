@@ -221,3 +221,42 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ==========================================
+# CampusFlow / traffic-BYOX additions
+# ==========================================
+
+# Frontend (React / Vite / Node)
+node_modules/
+src/web/dist/
+.vite/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# SQLite databases & uploaded/extracted media
+*.db
+*.mp4
+*.avi
+*.mov
+*.mkv
+data/uploads/*
+!data/uploads/traffic/
+!data/uploads/parking/
+!data/uploads/images/
+data/uploads/traffic/*
+data/uploads/parking/*
+data/uploads/images/*
+!data/uploads/**/.gitkeep
+outputs/extracted_frames/*
+!outputs/extracted_frames/.gitkeep
+
+# YOLO / ML model weights
+*.pt
+*.pth
+*.onnx
+*.engine
+
+# OS / Editor
+.DS_Store
+Thumbs.db
