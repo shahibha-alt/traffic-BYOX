@@ -1,0 +1,42 @@
+{
+  "image": "atria_gate_sample_03.jpg",
+  "annotated_image": "atria_gate_sample_03_annotated.jpg",
+  "width": 840,
+  "height": 540,
+  "available_road_area_px": 224532,
+  "occupied_area_px": 0,
+  "counts_by_class": {
+    "people": 0,
+    "gates": 1,
+    "roads": 1,
+    "cars": 0,
+    "motorbikes": 0,
+    "scooters": 0
+  },
+  "detections": [
+    {
+      "label": "roads",
+      "bbox": [
+        42,
+        216,
+        756,
+        297
+      ],
+      "confidence": 1.0,
+      "source": "configured_roi",
+      "area_px": 224532
+    },
+    {
+      "label": "gates",
+      "bbox": [
+        294,
+        135,
+        252,
+        108
+      ],
+      "confidence": 1.0,
+      "source": "configured_roi",
+      "area_px": 27216
+    }
+  ]
+}

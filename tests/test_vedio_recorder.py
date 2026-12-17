@@ -3,10 +3,8 @@
 import tempfile
 import unittest
 from pathlib import Path
-
 import cv2
 import numpy as np
-
 from src.vision.video_reader import extract_frames
 
 
@@ -16,7 +14,6 @@ class VideoReaderTests(unittest.TestCase):
             tmp_dir = Path(tmp)
             video_path = tmp_dir / "sample_gate.avi"
             out_dir = tmp_dir / "frames"
-
             fourcc = cv2.VideoWriter_fourcc(*"MJPG")
             writer = cv2.VideoWriter(str(video_path), fourcc, 10.0, (320, 240))
             self.assertTrue(writer.isOpened())
@@ -26,7 +23,6 @@ class VideoReaderTests(unittest.TestCase):
                     writer.write(frame)
             finally:
                 writer.release()
-
             saved = extract_frames(video_path, out_dir, max_frames=3, step_seconds=1.0)
             self.assertEqual(len(saved), 3)
             for path in saved:
