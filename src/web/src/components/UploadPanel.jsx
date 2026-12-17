@@ -127,7 +127,9 @@ export default function UploadPanel({
             {isImage ? (
               <>
                 Select one or multiple JPG, JPEG, or PNG samples for{' '}
-                <code className="mono">POST /images/upload-batch</code>
+                <code className="mono">
+                  {selectedFiles.length <= 1 ? 'POST /images/upload' : 'POST /images/upload-batch'}
+                </code>
               </>
             ) : (
               <>

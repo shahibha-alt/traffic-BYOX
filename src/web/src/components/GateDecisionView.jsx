@@ -13,6 +13,7 @@ import {
 import SimulationChart from './SimulationChart';
 import {
   BYOX_CLASS_META,
+  buildComputedSeriesFromMedia,
   evaluateFrameCongestion,
   recommendGateActions,
   simulatePeakWindow,
@@ -49,8 +50,17 @@ function levelBadgeStyle(level) {
   }
 }
 
-export default function GateDecisionView() {
+export default function GateDecisionView({ videos = [], images = [] }) {
   const fileInputRef = useRef(null);
+
+  const computedSeries = useMemo(
+    () => buildComputedSeriesFromMedia(videos, images),
+    [videos, images],
+  );
+  const [dataSourceMode, setDataSourceMode] = useState('auto'); // 'auto' | 'computed' | 'simulated'
+  const usingComputed =
+    dataSourceMode === 'computed' ||
+    (dataSourceMode === 'auto' && computedSeries.hasComputedData);
 
   // Interactive Type-One Frame Evaluator State
   const [counts, setCounts] = useState({
@@ -100,7 +110,7 @@ export default function GateDecisionView() {
     [liveMetrics, queuePcu, dwellSec, simParams.bufferCapacityPcu],
   );
 
-  const simulation = useMemo(
+  const simulatedPeak = useMemo(
     () =>
       simulatePeakWindow({
         ...simParams,
@@ -109,6 +119,9 @@ export default function GateDecisionView() {
       }),
     [simParams, roadAreaPx, batchImages],
   );
+
+  const simulation =
+    usingComputed && computedSeries.hasComputedData ? computedSeries : simulatedPeak;
 
   const activeStep =
     simulation.steps[selectedMinute] || simulation.steps[0] || null;
@@ -491,11 +504,22 @@ export default function GateDecisionView() {
           style={{ alignItems: 'center', flexWrap: 'wrap' }}
         >
           <div>
-            <h2 className="card-title">
-              Atria Main Gate Peak Simulation (08:00 – 08:45 AM)
-            </h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <h2 className="card-title">
+                {usingComputed && computedSeries.hasComputedData
+                  ? 'Computed Congestion & Queue Curve (Uploaded Media)'
+                  : 'Atria Main Gate Peak Simulation (08:00 – 08:45 AM)'}
+              </h2>
+              {usingComputed && computedSeries.hasComputedData ? (
+                <span className="badge source-pill">Actual Computed Data</span>
+              ) : (
+                <span className="badge badge-pending">Simulated Placeholder</span>
+              )}
+            </div>
             <p className="card-subtitle">
-              45-minute queue buildup under drop-off dwell slowdown • Peak CI{' '}
+              {usingComputed && computedSeries.hasComputedData
+                ? `Computed from ${computedSeries.total_minutes} real processed sample(s)`
+                : 'Synthetic 45-minute baseline profile'} • Peak CI{' '}
               <strong className="mono">{simulation.peak_congestion_index.toFixed(4)}</strong> •
               Peak Queue <strong className="mono">{simulation.peak_queue_pcu.toFixed(1)} PCU</strong>
               {batchLabel ? ` • Driven by ${batchLabel}` : ''}
@@ -503,6 +527,23 @@ export default function GateDecisionView() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div className="pill-tabs">
+              <button
+                type="button"
+                className={`pill-tab ${usingComputed && computedSeries.hasComputedData ? 'active' : ''}`}
+                disabled={!computedSeries.hasComputedData}
+                onClick={() => setDataSourceMode('computed')}
+              >
+                Actual Data ({computedSeries.total_minutes})
+              </button>
+              <button
+                type="button"
+                className={`pill-tab ${!usingComputed || !computedSeries.hasComputedData ? 'active' : ''}`}
+                onClick={() => setDataSourceMode('simulated')}
+              >
+                Simulated Baseline
+              </button>
+            </div>
             <input
               ref={fileInputRef}
               type="file"

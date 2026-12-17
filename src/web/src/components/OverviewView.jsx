@@ -9,6 +9,7 @@ import {
   Cpu,
   Eye,
   Film,
+  Image as ImageIcon,
   ParkingSquare,
   ShieldAlert,
   UploadCloud,
@@ -19,7 +20,11 @@ import {
   OccupancyGauge,
 } from './Charts';
 
-import { simulatePeakWindow } from '../utils/byoxEngine';
+import { campusFlowApi } from '../api/campusflow';
+import {
+  buildComputedSeriesFromMedia,
+  simulatePeakWindow,
+} from '../utils/byoxEngine';
 import {
   congestionBadgeClass,
   formatDateTime,
@@ -34,13 +39,17 @@ const PIPELINE_STEPS = [
 ];
 
 export default function OverviewView({
-  videos,
+  videos = [],
+  images = [],
+  apiBaseUrl,
+  localImageUrls = {},
   onNavigate,
   onInspectVideo,
+  onPreviewImage,
   onEnableDemo,
   isDemoMode,
 }) {
-  // Separate traffic and parking videos
+  // Separate traffic and parking videos + images
   const trafficVideos = videos.filter(
     (video) => video.category === 'traffic'
   );
@@ -49,21 +58,36 @@ export default function OverviewView({
     (video) => video.category === 'parking'
   );
 
+  const trafficImages = images.filter(
+    (img) => img.category === 'traffic'
+  );
+
   // Get completed analytics
-  const processedTraffic = trafficVideos
+  const processedTrafficVideos = trafficVideos
     .map((video) => video.traffic_analytics)
     .filter(Boolean);
+
+  const processedTrafficImages = trafficImages
+    .map((img) => img.traffic_analytics)
+    .filter(Boolean);
+
+  const processedTraffic = [...processedTrafficVideos, ...processedTrafficImages];
 
   const processedParking = parkingVideos
     .map((video) => video.parking_analytics)
     .filter(Boolean);
 
-  // Calculate total unique vehicles
-  const totalUniqueVehicles = processedTraffic.reduce(
-    (sum, analytics) =>
-      sum + (analytics.total_unique_vehicles || 0),
-    0
-  );
+  // Calculate total detected/unique vehicles across processed videos and images
+  const totalUniqueVehicles =
+    processedTrafficVideos.reduce(
+      (sum, analytics) =>
+        sum + (analytics.total_unique_vehicles || 0),
+      0
+    ) +
+    processedTrafficImages.reduce(
+      (sum, analytics) => sum + (analytics.total_vehicles || 0),
+      0
+    );
 
   // Calculate vehicle classification
   const aggregateClassification = processedTraffic.reduce(
@@ -115,14 +139,16 @@ export default function OverviewView({
         )
       : 0;
 
-  // Calculate processed and pending videos
-  const processedCount = videos.filter(
-    (video) => video.status === 'processed'
-  ).length;
+  // Calculate processed and pending media
+  const totalMedia = videos.length + images.length;
+  const processedCount =
+    videos.filter((video) => video.status === 'processed').length +
+    images.filter((img) => img.status === 'processed').length;
 
-  const pendingCount = videos.length - processedCount;
+  const pendingCount = totalMedia - processedCount;
 
-  // Existing BYOX peak model
+  // Separate actual computed metrics from simulated placeholder baseline
+  const computedSeries = buildComputedSeriesFromMedia(videos, images);
   const byoxBaseline = simulatePeakWindow();
 
   return (
@@ -168,7 +194,7 @@ export default function OverviewView({
 
         <div className="kpi-card kpi-purple">
           <div className="kpi-top">
-            <span>Uploaded Videos</span>
+            <span>Uploaded Media</span>
 
             <div className="kpi-icon">
               <Film size={19} />
@@ -176,11 +202,11 @@ export default function OverviewView({
           </div>
 
           <div className="kpi-value">
-            {videos.length}
+            {totalMedia}
           </div>
 
           <div className="kpi-foot">
-            {trafficVideos.length} traffic · {parkingVideos.length} parking
+            {videos.length} videos · {images.length} images
           </div>
 
           <div className="kpi-decoration">
@@ -224,7 +250,7 @@ export default function OverviewView({
           </div>
 
           <div className="kpi-foot">
-            Across {processedTraffic.length} analyzed traffic videos
+            Across {processedTrafficVideos.length} videos &amp; {processedTrafficImages.length} images
           </div>
 
           <div className="kpi-decoration">
@@ -258,7 +284,7 @@ export default function OverviewView({
 
       {/* Main analytics charts */}
 
-      {videos.length === 0 ? (
+      {totalMedia === 0 ? (
 
         <div className="card empty-state overview-empty">
           <div className="empty-icon">
@@ -268,9 +294,9 @@ export default function OverviewView({
           <h3>No Campus Footage Uploaded Yet</h3>
 
           <p>
-            Upload a traffic or parking MP4 video to run
-            YOLO and ByteTrack analytics, or preview the
-            dashboard using simulated campus data.
+            Upload a traffic or parking MP4 video or JPG/PNG road sample to run
+            AI detection and congestion analytics, or preview the dashboard using
+            simulated campus data.
           </p>
 
           <div className="empty-actions">
@@ -313,7 +339,7 @@ export default function OverviewView({
                 </h2>
 
                 <p className="card-subtitle">
-                  Vehicle classification across processed traffic videos
+                  Vehicle classification across processed traffic videos and images
                 </p>
               </div>
 
@@ -421,6 +447,91 @@ export default function OverviewView({
             )}
           </div>
 
+        </div>
+      )}
+
+      {/* Uploaded Sample Images Gallery */}
+
+      {images.length > 0 && (
+        <div className="card analytics-card">
+          <div className="card-header">
+            <div>
+              <div className="analytics-eyebrow">
+                IMAGE ANALYTICS
+              </div>
+
+              <h2 className="card-title">
+                Uploaded Sample Images ({images.length})
+              </h2>
+
+              <p className="card-subtitle">
+                Click any sample to inspect bounding boxes and per-image congestion analytics
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onNavigate('videos')}
+            >
+              Manage Images
+              <ArrowRight size={13} />
+            </button>
+          </div>
+
+          <div className="image-gallery-grid">
+            {images.slice(0, 8).map((img) => {
+              const ta = img.traffic_analytics;
+              const rawSrc =
+                localImageUrls[img.image_id] ||
+                (!isDemoMode ? campusFlowApi.getImageFileUrl(img.image_id, apiBaseUrl) : '');
+              const thumbSrc =
+                ta && !isDemoMode
+                  ? campusFlowApi.getAnnotatedImageUrl(img.image_id, apiBaseUrl)
+                  : rawSrc;
+
+              return (
+                <button
+                  key={img.image_id}
+                  type="button"
+                  className="image-gallery-item"
+                  onClick={() => onPreviewImage && onPreviewImage(img)}
+                >
+                  <div className="image-gallery-thumb">
+                    {thumbSrc ? (
+                      <img src={thumbSrc} alt={img.filename} />
+                    ) : (
+                      <ImageIcon size={24} color="#94a3b8" />
+                    )}
+                    {ta && (
+                      <span className="image-gallery-count">
+                        {ta.total_vehicles} veh
+                      </span>
+                    )}
+                  </div>
+                  <div className="image-gallery-meta">
+                    <div className="image-gallery-name" title={img.filename}>
+                      {img.filename}
+                    </div>
+                    {ta ? (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 6 }}>
+                        <span className={congestionBadgeClass(ta.congestion_level)}>
+                          {ta.congestion_level}
+                        </span>
+                        <span className="mono" style={{ fontSize: 11 }}>
+                          CI {Number(ta.congestion_index ?? 0).toFixed(2)}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="muted-text" style={{ fontSize: 11, marginTop: 6 }}>
+                        Pending detection
+                      </div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -605,24 +716,39 @@ export default function OverviewView({
               GATE DECISION INTELLIGENCE
             </div>
 
-            <h2>Atria Gate BYOX Peak Model</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <h2 style={{ margin: 0 }}>Atria Gate BYOX Peak Model</h2>
+              {computedSeries.hasComputedData ? (
+                <span className="badge source-pill">Actual Computed Data</span>
+              ) : (
+                <span className="badge badge-pending">Simulated Placeholder</span>
+              )}
+            </div>
 
             <p>
-              Peak window: 08:00–08:45 AM
+              {computedSeries.hasComputedData
+                ? `Computed across ${computedSeries.total_minutes} analyzed sample(s) / frames`
+                : 'No processed media yet — showing synthetic 08:00–08:45 AM baseline'}
             </p>
 
             <div className="byox-metrics">
               <span>
                 Peak CI:
                 <strong className="mono">
-                  {byoxBaseline.peak_congestion_index.toFixed(4)}
+                  {(computedSeries.hasComputedData
+                    ? computedSeries.peak_congestion_index
+                    : byoxBaseline.peak_congestion_index
+                  ).toFixed(4)}
                 </strong>
               </span>
 
               <span>
                 Peak Queue:
                 <strong className="mono">
-                  {byoxBaseline.peak_queue_pcu.toFixed(1)} PCU
+                  {(computedSeries.hasComputedData
+                    ? computedSeries.peak_queue_pcu
+                    : byoxBaseline.peak_queue_pcu
+                  ).toFixed(1)} PCU
                 </strong>
               </span>
             </div>

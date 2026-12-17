@@ -10,29 +10,41 @@ export const BYOX_DEMAND_WEIGHTS = {
   people: 0.25,
   scooters: 0.5,
   motorbikes: 0.6,
+  motorcycles: 0.6,
   cars: 1.5,
+  buses: 2.5,
+  trucks: 2.5,
 };
 
 export const BYOX_AREA_MULTIPLIERS = {
   people: 0.6,
   scooters: 0.9,
   motorbikes: 1.0,
+  motorcycles: 1.0,
   cars: 1.25,
+  buses: 1.45,
+  trucks: 1.45,
 };
 
 export const BYOX_AVG_BOX_PX = {
   cars: 7500,
   motorbikes: 3000,
+  motorcycles: 3000,
   scooters: 2600,
+  buses: 14000,
+  trucks: 13000,
   people: 1800,
 };
 
-// RGB hex equivalents of BGR CLASS_COLORS in static_dectector.py
+// RGB hex equivalents of BGR CLASS_COLORS in static_detector.py
 export const BYOX_CLASS_META = {
   people: { label: 'People', color: '#eab308', badgeBg: '#fef9c3', badgeText: '#854d0e', pcu: 0.25 },
   scooters: { label: 'Scooters', color: '#22c55e', badgeBg: '#dcfce7', badgeText: '#166534', pcu: 0.5 },
   motorbikes: { label: 'Motorbikes', color: '#f97316', badgeBg: '#ffedd5', badgeText: '#9a3412', pcu: 0.6 },
+  motorcycles: { label: 'Motorcycles', color: '#f97316', badgeBg: '#ffedd5', badgeText: '#9a3412', pcu: 0.6 },
   cars: { label: 'Cars', color: '#2563eb', badgeBg: '#dbeafe', badgeText: '#1e40af', pcu: 1.5 },
+  buses: { label: 'Buses', color: '#eab308', badgeBg: '#fef9c3', badgeText: '#854d0e', pcu: 2.5 },
+  trucks: { label: 'Trucks', color: '#d946ef', badgeBg: '#fae8ff', badgeText: '#86198f', pcu: 2.5 },
   gates: { label: 'Gates (ROI)', color: '#d946ef', badgeBg: '#fae8ff', badgeText: '#86198f', pcu: 0 },
   roads: { label: 'Roads (ROI)', color: '#64748b', badgeBg: '#f1f5f9', badgeText: '#334155', pcu: 0 },
 };
@@ -375,43 +387,185 @@ export function simulatePeakWindow({
 
 /**
  * Bridge CampusFlow FastAPI traffic_analytics into traffic-BYOX frame evaluation
- * and Type-One Gate Decision recommendations.
+ * and Type-One Gate Decision recommendations using actual computed metrics.
  */
 export function evaluateBackendTrafficWithByox(trafficAnalytics) {
   if (!trafficAnalytics) return null;
   const cls = trafficAnalytics.vehicle_classification || {};
-  // Map FastAPI traffic categories -> traffic-BYOX classes
-  // Estimate per-frame density counts from traffic_density and class ratios
-  const totalUnique = Math.max(1, trafficAnalytics.total_unique_vehicles || 1);
-  const density = Number(trafficAnalytics.traffic_density || 0);
-  const scale = density > 0 ? Math.min(1, density / totalUnique) : 0.2;
-
   const counts = {
-    cars: Math.round(((cls.cars || 0) + (cls.buses || 0) * 1.5 + (cls.trucks || 0) * 1.5) * scale),
-    motorbikes: Math.round((cls.motorcycles || 0) * scale),
-    scooters: 0,
-    people: 0,
+    cars: cls.cars || 0,
+    motorcycles: cls.motorcycles || 0,
+    buses: cls.buses || 0,
+    trucks: cls.trucks || 0,
   };
 
-  // Ensure non-zero vehicles contribute if density > 0
-  if (density > 0 && counts.cars + counts.motorbikes === 0) {
-    counts.cars = Math.max(1, Math.round(density));
-  }
+  // Prefer actual computed backend metrics when present instead of placeholder scaling.
+  const hasComputedCi =
+    trafficAnalytics.congestion_index !== undefined &&
+    trafficAnalytics.congestion_index !== null;
+  const detections = Array.isArray(trafficAnalytics.detections)
+    ? trafficAnalytics.detections
+    : [];
+  const imgW = Number(trafficAnalytics.image_width || 840);
+  const imgH = Number(trafficAnalytics.image_height || 540);
+  const roadAreaPx = Math.max(1, imgW * imgH * 0.495);
 
-  const record = synthesizeRecordFromCounts(counts, 200000);
-  const estimatedQueuePcu = Number((density * 1.35).toFixed(2));
-  const metrics = evaluateFrameCongestion(record, {
-    queuePcu: estimatedQueuePcu,
+  const record =
+    detections.length > 0
+      ? {
+          available_road_area_px: roadAreaPx,
+          counts_by_class: counts,
+          detections: detections.map((d) => {
+            const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = d.bbox || [];
+            return {
+              label: d.category || d.label || 'cars',
+              area_px: Math.max(0, (x2 - x1) * (y2 - y1)),
+            };
+          }),
+        }
+      : synthesizeRecordFromCounts(counts, roadAreaPx);
+
+  const computedQueuePcu =
+    trafficAnalytics.queue_length_pcu !== undefined &&
+    trafficAnalytics.queue_length_pcu !== null
+      ? Number(trafficAnalytics.queue_length_pcu)
+      : Number((computeWeightedDemand(counts).totalPcu * 0.65).toFixed(2));
+
+  const evaluated = evaluateFrameCongestion(record, {
+    queuePcu: computedQueuePcu,
     bufferCapacityPcu: 15,
   });
-  const dwellSec = trafficAnalytics.congestion_level === 'High' ? 24 : 14;
-  const decision = recommendGateActions(metrics, estimatedQueuePcu, dwellSec, 15);
+
+  const metrics = hasComputedCi
+    ? {
+        ...evaluated,
+        congestion_index: Number(trafficAnalytics.congestion_index),
+        level: classifyByoxLevel(Number(trafficAnalytics.congestion_index)),
+        weighted_demand_pcu: Number(
+          trafficAnalytics.weighted_demand_pcu ?? evaluated.weighted_demand_pcu,
+        ),
+      }
+    : evaluated;
+
+  const dwellSec =
+    metrics.level === 'Severe' || metrics.level === 'Heavy' ? 24 : 14;
+  const decision = recommendGateActions(metrics, computedQueuePcu, dwellSec, 15);
 
   return {
     counts,
-    estimatedQueuePcu,
+    estimatedQueuePcu: computedQueuePcu,
+    queueVehicles: trafficAnalytics.queue_length_vehicles ?? null,
+    queueMeters: trafficAnalytics.queue_length_meters ?? null,
     dwellSec,
     metrics,
     decision,
+    isComputed: true,
+  };
+}
+
+/**
+ * Build a SimulationChart-compatible series from actual processed images and videos.
+ */
+export function buildComputedSeriesFromMedia(videos = [], images = []) {
+  const steps = [];
+
+  const processedImages = [...images]
+    .filter((img) => img.traffic_analytics)
+    .sort((a, b) => new Date(a.uploaded_at || 0) - new Date(b.uploaded_at || 0));
+
+  const processedVideos = [...videos]
+    .filter((v) => v.traffic_analytics)
+    .sort((a, b) => new Date(a.uploaded_at || 0) - new Date(b.uploaded_at || 0));
+
+  // If a processed video has a real frame-level timeline, include its sampled steps.
+  const videoWithTimeline = processedVideos.find(
+    (v) => Array.isArray(v.traffic_analytics?.timeline) && v.traffic_analytics.timeline.length > 1,
+  );
+
+  if (processedImages.length > 0) {
+    processedImages.forEach((img, idx) => {
+      const ta = img.traffic_analytics;
+      const byox = evaluateBackendTrafficWithByox(ta);
+      const ci = Number(ta.congestion_index ?? byox?.metrics?.congestion_index ?? 0);
+      const queuePcu = Number(ta.queue_length_pcu ?? byox?.estimatedQueuePcu ?? 0);
+      const pcu = Number(ta.weighted_demand_pcu ?? byox?.metrics?.weighted_demand_pcu ?? 0);
+      steps.push({
+        minute_offset: idx,
+        clock_time: img.filename.slice(0, 12),
+        label: img.filename,
+        total_vehicles: ta.total_vehicles ?? 0,
+        arrival_pcu: pcu,
+        effective_clearance_pcu: 14,
+        queue_pcu: queuePcu,
+        congestion_index: ci,
+        level: classifyByoxLevel(ci),
+        action_code: byox?.decision?.action_code || 'MAINTAIN_NORMAL_OPS',
+        priority: byox?.decision?.priority || 'NONE',
+        recommendation: byox?.decision?.summary || 'Computed from uploaded image sample.',
+        data_source: 'computed_image',
+      });
+    });
+  } else if (videoWithTimeline) {
+    videoWithTimeline.traffic_analytics.timeline.forEach((pt, idx) => {
+      const ci = Number(pt.congestion_index || 0);
+      const queuePcu = Number(pt.queue_length_pcu || 0);
+      const metrics = {
+        congestion_index: ci,
+        level: classifyByoxLevel(ci),
+        dominant_class: 'cars',
+      };
+      const decision = recommendGateActions(metrics, queuePcu, 18, 15);
+      steps.push({
+        minute_offset: idx,
+        clock_time: `${pt.timestamp_sec}s`,
+        label: `${videoWithTimeline.filename} @ ${pt.timestamp_sec}s`,
+        total_vehicles: pt.vehicles ?? 0,
+        arrival_pcu: Number(pt.weighted_demand_pcu || 0),
+        effective_clearance_pcu: 14,
+        queue_pcu: queuePcu,
+        congestion_index: ci,
+        level: metrics.level,
+        action_code: decision.action_code,
+        priority: decision.priority,
+        recommendation: decision.summary,
+        data_source: 'computed_video',
+      });
+    });
+  } else if (processedVideos.length > 0) {
+    processedVideos.forEach((vid, idx) => {
+      const ta = vid.traffic_analytics;
+      const byox = evaluateBackendTrafficWithByox(ta);
+      const ci = Number(ta.congestion_index ?? byox?.metrics?.congestion_index ?? 0);
+      const queuePcu = Number(ta.queue_length_pcu ?? byox?.estimatedQueuePcu ?? 0);
+      steps.push({
+        minute_offset: idx,
+        clock_time: `#${vid.id}`,
+        label: vid.filename,
+        total_vehicles: ta.total_unique_vehicles ?? 0,
+        arrival_pcu: Number(ta.weighted_demand_pcu ?? byox?.metrics?.weighted_demand_pcu ?? 0),
+        effective_clearance_pcu: 14,
+        queue_pcu: queuePcu,
+        congestion_index: ci,
+        level: classifyByoxLevel(ci),
+        action_code: byox?.decision?.action_code || 'MAINTAIN_NORMAL_OPS',
+        priority: byox?.decision?.priority || 'NONE',
+        recommendation: byox?.decision?.summary || 'Computed from uploaded video.',
+        data_source: 'computed_video',
+      });
+    });
+  }
+
+  const peakCongestionIndex = steps.reduce(
+    (max, s) => Math.max(max, s.congestion_index),
+    0,
+  );
+  const peakQueuePcu = steps.reduce((max, s) => Math.max(max, s.queue_pcu), 0);
+
+  return {
+    hasComputedData: steps.length > 0,
+    total_minutes: steps.length,
+    peak_congestion_index: peakCongestionIndex,
+    peak_queue_pcu: peakQueuePcu,
+    steps,
   };
 }

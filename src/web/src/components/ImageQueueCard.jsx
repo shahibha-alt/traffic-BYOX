@@ -1,5 +1,5 @@
 import React from 'react';
-import { ExternalLink, Image as ImageIcon, Loader2, Play, RefreshCw } from 'lucide-react';
+import { Eye, ExternalLink, Image as ImageIcon, Loader2, Play, RefreshCw } from 'lucide-react';
 import { campusFlowApi } from '../api/campusflow';
 import { congestionBadgeClass, engineLabel, formatDateTime } from '../utils/formatters';
 
@@ -9,6 +9,7 @@ export default function ImageQueueCard({
   localImageUrls,
   processingImageId,
   onProcessImage,
+  onPreviewImage,
   onRefresh,
   isDemoMode,
 }) {
@@ -57,26 +58,42 @@ export default function ImageQueueCard({
               {images.map((img) => {
                 const isProcessing = processingImageId === img.image_id;
                 const analytics = img.traffic_analytics;
-                const imgSrc =
+                const rawImgSrc =
                   localImageUrls[img.image_id] ||
                   (!isDemoMode ? campusFlowApi.getImageFileUrl(img.image_id, apiBaseUrl) : '');
+                const imgSrc =
+                  analytics && !isDemoMode
+                    ? campusFlowApi.getAnnotatedImageUrl(img.image_id, apiBaseUrl)
+                    : rawImgSrc;
 
                 return (
                   <tr key={img.image_id}>
-                    <td style={{ width: 76 }}>
-                      {imgSrc ? (
-                        <img
-                          src={imgSrc}
-                          alt={img.filename}
+                    <td style={{ width: 84 }}>
+                      {rawImgSrc ? (
+                        <button
+                          type="button"
+                          onClick={() => onPreviewImage && onPreviewImage(img)}
+                          title="Open bounding box preview"
                           style={{
-                            width: 64,
-                            height: 44,
-                            objectFit: 'cover',
-                            borderRadius: 6,
-                            border: '1px solid #e2e8f0',
+                            padding: 0,
+                            border: 'none',
+                            background: 'transparent',
                             display: 'block',
                           }}
-                        />
+                        >
+                          <img
+                            src={imgSrc || rawImgSrc}
+                            alt={img.filename}
+                            style={{
+                              width: 72,
+                              height: 48,
+                              objectFit: 'cover',
+                              borderRadius: 6,
+                              border: '1px solid var(--border)',
+                              display: 'block',
+                            }}
+                          />
+                        </button>
                       ) : (
                         <div
                           style={{
@@ -160,6 +177,17 @@ export default function ImageQueueCard({
                             </>
                           )}
                         </button>
+
+                        {rawImgSrc && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => onPreviewImage && onPreviewImage(img)}
+                          >
+                            <Eye size={13} />
+                            Preview
+                          </button>
+                        )}
 
                         {imgSrc && (
                           <a

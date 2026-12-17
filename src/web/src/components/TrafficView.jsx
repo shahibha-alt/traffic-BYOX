@@ -12,7 +12,9 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { campusFlowApi } from '../api/campusflow';
+import AnnotatedImageCanvas from './AnnotatedImageCanvas';
 import { ClassificationBreakdown } from './Charts';
+import SimulationChart from './SimulationChart';
 import { evaluateBackendTrafficWithByox } from '../utils/byoxEngine';
 import { buildMediaItems } from '../utils/mediaItems';
 import {
@@ -29,10 +31,12 @@ export default function TrafficView({
   onSelectMedia,
   onRunTraffic,
   onProcessImage,
+  onPreviewImage,
   processingId,
   processingImageId,
   localPreviewUrls = {},
   localImageUrls = {},
+  isDemoMode = false,
 }) {
   const allItems = buildMediaItems(videos, images);
   const sortedItems = [...allItems].sort((a, b) => {
@@ -66,8 +70,24 @@ export default function TrafficView({
   const previewImageSrc =
     activeItem && isImage
       ? localImageUrls[activeItem.id] ||
-        campusFlowApi.getImageFileUrl(activeItem.id, apiBaseUrl)
+        (!isDemoMode ? campusFlowApi.getImageFileUrl(activeItem.id, apiBaseUrl) : '')
       : '';
+
+  const previewVideoSrc =
+    activeItem && !isImage
+      ? localPreviewUrls[activeItem.id] ||
+        (!isDemoMode ? campusFlowApi.getVideoFileUrl(activeItem.id, apiBaseUrl) : '')
+      : '';
+
+  const videoTimelineSteps =
+    !isImage && Array.isArray(analytics?.timeline) && analytics.timeline.length > 1
+      ? analytics.timeline.map((pt, idx) => ({
+          minute_offset: idx,
+          clock_time: `${pt.timestamp_sec}s`,
+          congestion_index: Number(pt.congestion_index || 0),
+          queue_pcu: Number(pt.queue_length_pcu || 0),
+        }))
+      : null;
 
   const incoming = analytics?.incoming_count || 0;
   const outgoing = analytics?.outgoing_count || 0;
@@ -192,39 +212,58 @@ export default function TrafficView({
           <div className="kpi-grid">
             <div className="kpi-card">
               <div className="kpi-top">
-                <span>Unique Vehicles</span>
+                <span>{isImage ? 'Detected Vehicles' : 'Unique Vehicles'}</span>
                 <div className="kpi-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>
                   <Car size={18} />
                 </div>
               </div>
               <div className="kpi-value">{analytics.total_unique_vehicles}</div>
-              <div className="kpi-foot">Distinct ByteTrack IDs across video</div>
+              <div className="kpi-foot">
+                {isImage ? 'Counted in uploaded snapshot' : 'Distinct tracked IDs across video'}
+              </div>
             </div>
 
             <div className="kpi-card">
               <div className="kpi-top">
-                <span>Incoming / Outgoing</span>
+                <span>{isImage ? 'Est. Queue Length' : 'Incoming / Outgoing'}</span>
                 <div className="kpi-icon" style={{ background: '#ecfeff', color: '#0284c7' }}>
                   <ArrowDownLeft size={18} />
                 </div>
               </div>
               <div className="kpi-value">
-                {analytics.incoming_count}{' '}
-                <span style={{ fontSize: 18, color: '#94a3b8', fontWeight: 500 }}>/</span>{' '}
-                {analytics.outgoing_count}
+                {isImage ? (
+                  <>
+                    {byoxAssessment?.estimatedQueuePcu ?? 0}{' '}
+                    <span style={{ fontSize: 16, fontWeight: 500 }}>PCU</span>
+                  </>
+                ) : (
+                  <>
+                    {analytics.incoming_count}{' '}
+                    <span style={{ fontSize: 18, color: '#94a3b8', fontWeight: 500 }}>/</span>{' '}
+                    {analytics.outgoing_count}
+                  </>
+                )}
               </div>
-              <div className="kpi-foot">Midline crossing directional counts</div>
+              <div className="kpi-foot">
+                {isImage
+                  ? `${analytics.queue_length_meters ?? 0} m estimated queue`
+                  : 'Midline crossing directional counts'}
+              </div>
             </div>
 
             <div className="kpi-card">
               <div className="kpi-top">
-                <span>Traffic Density</span>
+                <span>PCU Traffic Load</span>
                 <div className="kpi-icon" style={{ background: '#fffbeb', color: '#d97706' }}>
                   <Activity size={18} />
                 </div>
               </div>
-              <div className="kpi-value">{analytics.traffic_density}</div>
-              <div className="kpi-foot">Avg vehicles per sampled frame</div>
+              <div className="kpi-value">
+                {analytics.weighted_demand_pcu ?? analytics.traffic_density}
+              </div>
+              <div className="kpi-foot">
+                CI: {Number(byoxAssessment?.metrics?.congestion_index ?? 0).toFixed(3)} (0–1 scale)
+              </div>
             </div>
 
             <div className="kpi-card">
@@ -305,16 +344,16 @@ export default function TrafficView({
                   padding: 14,
                 }}
               >
-                <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>
-                  Congestion Classification Thresholds
+                <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8, color: '#0f172a' }}>
+                  Congestion Classification Thresholds (BYOX CI)
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>
-                      <span className="badge badge-low">Low</span>
+                      <span className="badge badge-low">Free Flow</span>
                     </span>
                     <span className="mono" style={{ color: '#475569' }}>
-                      density &lt; 3.0 vehicles/frame
+                      CI 0.00 – 0.30
                     </span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -322,15 +361,15 @@ export default function TrafficView({
                       <span className="badge badge-moderate">Moderate</span>
                     </span>
                     <span className="mono" style={{ color: '#475569' }}>
-                      3.0 ≤ density &lt; 8.0
+                      CI 0.31 – 0.55
                     </span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>
-                      <span className="badge badge-high">High</span>
+                      <span className="badge badge-high">Heavy / Severe</span>
                     </span>
                     <span className="mono" style={{ color: '#475569' }}>
-                      density ≥ 8.0 vehicles/frame
+                      CI 0.56 – 1.00
                     </span>
                   </div>
                 </div>
@@ -410,7 +449,7 @@ export default function TrafficView({
                   <div style={{ fontSize: 11.5, color: '#64748b', fontWeight: 600 }}>
                     BYOX Congestion Index
                   </div>
-                  <div className="mono" style={{ fontSize: 20, fontWeight: 700, marginTop: 4 }}>
+                  <div className="mono" style={{ fontSize: 20, fontWeight: 700, marginTop: 4, color: '#0f172a' }}>
                     {byoxAssessment.metrics.congestion_index?.toFixed(3)}{' '}
                     <span style={{ fontSize: 12.5, color: '#475569' }}>
                       ({byoxAssessment.metrics.level})
@@ -429,26 +468,46 @@ export default function TrafficView({
                   <div style={{ fontSize: 11.5, color: '#64748b', fontWeight: 600 }}>
                     Est. Demand / Queue
                   </div>
-                  <div className="mono" style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>
+                  <div className="mono" style={{ fontSize: 18, fontWeight: 700, marginTop: 4, color: '#0f172a' }}>
                     {byoxAssessment.metrics.weighted_demand_pcu} /{' '}
                     {byoxAssessment.estimatedQueuePcu} PCU
                   </div>
+                  {byoxAssessment.queueMeters !== null && (
+                    <div style={{ fontSize: 11, color: '#475569', marginTop: 2 }}>
+                      ~{byoxAssessment.queueVehicles} veh • {byoxAssessment.queueMeters} m
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           )}
 
-          {!isImage && localPreviewUrls[activeItem.id] && (
+          {videoTimelineSteps && (
+            <div className="card">
+              <div className="card-header">
+                <div>
+                  <h2 className="card-title">Computed Video Congestion &amp; Queue Timeline</h2>
+                  <p className="card-subtitle">
+                    Actual sampled-frame Congestion Index and queue length across {activeItem.filename}
+                  </p>
+                </div>
+                <span className="badge source-pill">Actual Computed</span>
+              </div>
+              <SimulationChart steps={videoTimelineSteps} />
+            </div>
+          )}
+
+          {!isImage && previewVideoSrc && (
             <div className="card">
               <div className="card-header">
                 <div>
                   <h2 className="card-title">Uploaded Footage Preview</h2>
-                  <p className="card-subtitle">Local browser playback of {activeItem.filename}</p>
+                  <p className="card-subtitle">Playback of {activeItem.filename}</p>
                 </div>
               </div>
               <video
                 controls
-                src={localPreviewUrls[activeItem.id]}
+                src={previewVideoSrc}
                 style={{
                   width: '100%',
                   maxHeight: 380,
@@ -463,20 +522,21 @@ export default function TrafficView({
             <div className="card">
               <div className="card-header">
                 <div>
-                  <h2 className="card-title">Uploaded Image Snapshot</h2>
-                  <p className="card-subtitle">{activeItem.filename}</p>
+                  <h2 className="card-title">Vehicle Detection Bounding Boxes</h2>
+                  <p className="card-subtitle">
+                    {activeItem.filename} • {(analytics.detections || []).length} detected vehicles
+                  </p>
                 </div>
+                <span className="badge source-pill">Actual Computed</span>
               </div>
-              <img
+              <AnnotatedImageCanvas
                 src={previewImageSrc}
                 alt={activeItem.filename}
-                style={{
-                  width: '100%',
-                  maxHeight: 420,
-                  objectFit: 'contain',
-                  borderRadius: 10,
-                  background: '#0b1220',
-                }}
+                detections={analytics.detections || []}
+                imageWidth={analytics.image_width}
+                imageHeight={analytics.image_height}
+                maxHeight={460}
+                onExpand={onPreviewImage ? () => onPreviewImage(activeItem) : undefined}
               />
             </div>
           )}

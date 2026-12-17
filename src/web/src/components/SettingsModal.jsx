@@ -82,9 +82,9 @@ export default function SettingsModal({
               onChange={(e) => setDraftUrl(e.target.value)}
               placeholder="http://127.0.0.1:8001"
             />
-            <div style={{ fontSize: 12, color: '#64748b', marginTop: 6 }}>
+            <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 6 }}>
               Start backend with:{' '}
-              <code className="mono">uvicorn main:app --reload --port 8001</code>
+              <code className="mono">uvicorn src.api.main:app --reload --port 8001</code>
             </div>
           </div>
 
@@ -99,22 +99,23 @@ export default function SettingsModal({
 
           <div
             style={{
-              background: '#f8fafc',
-              border: '1px solid #e2e8f0',
+              background: 'rgba(139, 92, 246, 0.08)',
+              border: '1px solid var(--border)',
               borderRadius: 10,
               padding: 12,
               fontSize: 12,
-              color: '#475569',
+              color: 'var(--text-muted)',
             }}
           >
-            <div style={{ fontWeight: 700, marginBottom: 6, color: '#0f172a' }}>
+            <div style={{ fontWeight: 700, marginBottom: 6, color: 'var(--text-main)' }}>
               Integrated API Endpoints
             </div>
             <div className="mono" style={{ display: 'grid', gap: 4 }}>
-              <div>GET /health • GET /videos • GET /videos/&#123;id&#125;</div>
-              <div>POST /videos/upload</div>
-              <div>POST /traffic/process/&#123;id&#125;</div>
-              <div>POST /parking/process/&#123;id&#125;?total_spaces=10</div>
+              <div>GET /health • GET /analytics/summary</div>
+              <div>POST /videos/upload • GET /videos • GET /videos/&#123;id&#125;/file</div>
+              <div>POST /images/upload • POST /images/upload-batch • GET /images/&#123;id&#125;/annotated</div>
+              <div>POST /traffic/process/&#123;id&#125; • POST /traffic/process-image/&#123;id&#125;</div>
+              <div>POST /parking/process/&#123;id&#125; • POST /parking/process-image/&#123;id&#125;</div>
             </div>
           </div>
 
