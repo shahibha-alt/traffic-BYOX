@@ -8,6 +8,7 @@ from typing import Any, Optional
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+# Resolve the repository root so API imports work when launched from the project directory.
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -16,10 +17,12 @@ from src.api import functions  # noqa: E402
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # Create or migrate the local database once when the service starts.
     functions.init_db()
     yield
 
 
+# FastAPI metadata also supplies the interactive schema at /docs.
 app = FastAPI(
     title="CampusFlow API",
     description="AI-Powered Traffic and Parking Analytics Backend",
@@ -27,6 +30,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# The web app runs on a different local port; restrict origins before public deployment.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -36,6 +40,7 @@ app.add_middleware(
 )
 
 
+# Basic service status endpoints.
 @app.get("/")
 def root() -> dict[str, str]:
     """Basic service metadata endpoint."""
@@ -52,6 +57,7 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+# Video upload, metadata, download, and analysis endpoints.
 @app.post("/videos/upload")
 def upload_video(
     file: UploadFile = File(...),
@@ -61,6 +67,7 @@ def upload_video(
     try:
         return functions.save_uploaded_video(file, category=category)
     except ValueError as exc:
+        # Invalid file types or categories are client errors.
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
@@ -91,6 +98,7 @@ def get_video_file(video_id: int) -> FileResponse:
     try:
         video_path = functions.get_video_file_path(video_id)
     except FileNotFoundError as exc:
+        # A missing database record or missing local file both make the resource unavailable.
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     if video_path is None:
         raise HTTPException(status_code=404, detail=f"Video {video_id} not found")
@@ -103,6 +111,7 @@ def process_traffic_video(video_id: int) -> dict[str, Any]:
     try:
         return functions.process_traffic(video_id)
     except LookupError as exc:
+        # Unknown IDs are not found; invalid or missing media cannot be processed.
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -122,6 +131,7 @@ def process_parking_video(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+# Image upload, metadata, original/annotated file, and analysis endpoints.
 @app.post("/images/upload")
 async def upload_image(
     file: UploadFile = File(...),
@@ -131,6 +141,7 @@ async def upload_image(
     try:
         return await functions.save_uploaded_image(file, category=category)
     except functions.ImageTooLargeError as exc:
+        # Use 413 to distinguish the configured upload-size limit from other invalid input.
         raise HTTPException(status_code=413, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -189,24 +200,28 @@ def get_annotated_image(image_id: str) -> FileResponse:
     try:
         image_path = functions.get_annotated_image_path(image_id)
     except (FileNotFoundError, ValueError) as exc:
+        # The annotated representation may be unavailable even when the image record exists.
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     if image_path is None:
         raise HTTPException(status_code=404, detail=f"Image {image_id} not found")
     return FileResponse(image_path)
 
 
+# Computed cross-media summary for the dashboard's charts and KPIs.
 @app.get("/analytics/summary")
 def analytics_summary() -> dict[str, Any]:
     """Return actual computed traffic and parking analytics across uploaded media."""
     return functions.get_analytics_summary()
 
 
+# On-demand traffic and parking processing endpoints for uploaded images.
 @app.post("/traffic/process-image/{image_id}")
 def process_traffic_image(image_id: str) -> dict[str, Any]:
     """Run YOLO vehicle detection on an uploaded image."""
     try:
         return functions.process_traffic_image(image_id)
     except LookupError as exc:
+        # Keep not-found responses distinct from processing/input errors.
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

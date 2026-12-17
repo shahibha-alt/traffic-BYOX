@@ -26,6 +26,7 @@ AREA_IMPACT_MULTIPLIERS: Dict[str, float] = {
     "trucks": 1.45,
 }
 
+# Approximate average queued road length represented by one passenger-car unit.
 AVERAGE_METERS_PER_PCU: float = 4.5
 
 
@@ -58,12 +59,14 @@ def compute_weighted_demand(counts_by_class: Dict[str, int]) -> Tuple[float, str
     total_pcu = 0.0
     contributions: Dict[str, float] = {}
     for cls, weight in DEMAND_WEIGHTS.items():
+        # Ignore negative counts and convert inputs to integers before weighting.
         count = max(0, int(counts_by_class.get(cls, 0)))
         contribution = count * weight
         contributions[cls] = contribution
         total_pcu += contribution
     if total_pcu <= 0.0:
         return 0.0, "none"
+    # Report the class that contributes the most PCU demand, not just the most objects.
     dominant = max(contributions.items(), key=lambda item: item[1])[0]
     return round(total_pcu, 4), dominant
 
@@ -74,18 +77,23 @@ def compute_frame_density(
     area_weight: float = 0.45,
     count_weight: float = 0.55,
 ) -> Tuple[Optional[float], float, str]:
+    """Combine occupied-area and weighted-count ratios for one viewport snapshot."""
     if snapshot is None or snapshot.viewport_area_px <= 0.0 or viewport_capacity_pcu <= 0.0:
         return None, 0.0, "none"
     weighted_pcu, dominant_class = compute_weighted_demand(snapshot.counts_by_class)
+    # Normalize demand against configured viewport capacity and cap saturation at 100%.
     count_ratio = min(1.0, weighted_pcu / float(viewport_capacity_pcu))
     weighted_area_px = 0.0
     for placement in snapshot.placements:
+        # Class-specific multipliers account for different effective road-space footprints.
         mult = AREA_IMPACT_MULTIPLIERS.get(placement.label, 0.0)
         weighted_area_px += max(0.0, placement.area_px) * mult
     area_ratio = min(1.0, weighted_area_px / float(snapshot.viewport_area_px))
+    # Normalize the weights so their proportions still sum to one if callers customize them.
     w_sum = area_weight + count_weight
     norm_a = area_weight / w_sum if w_sum > 0 else 0.45
     norm_c = count_weight / w_sum if w_sum > 0 else 0.55
+    # Keep the final score in [0, 1] and round for stable reports.
     density = round(min(1.0, max(0.0, norm_a * area_ratio + norm_c * count_ratio)), 4)
     return density, weighted_pcu, dominant_class
 
@@ -107,8 +115,10 @@ def estimate_stagnation_ratio(
     lookback_frames: int = 3,
     displacement_threshold: float = 0.03,
 ) -> float:
+    """Measure the share of latest-frame objects with little same-class movement."""
     if len(snapshots) < 2:
         return 0.0
+    # Include the latest snapshot and at least one earlier frame in the comparison window.
     window = snapshots[-max(2, lookback_frames) :]
     latest = window[-1]
     if not latest.placements:
@@ -116,6 +126,7 @@ def estimate_stagnation_ratio(
     prior_frames = window[:-1]
     stagnant_count = 0
     for placement in latest.placements:
+        # Match by class and nearest position because detections may not retain object IDs.
         displacements = [
             _nearest_displacement(placement, prev.placements)
             for prev in prior_frames
@@ -131,10 +142,12 @@ def _linear_slope_per_min(points: Sequence[Tuple[float, float]]) -> Optional[flo
     if len(points) < 2:
         return None
     t0 = points[0][0]
+    # Convert timestamps from seconds to minutes so the slope has units of density/minute.
     xs = [(t - t0) / 60.0 for t, _ in points]
     ys = [y for _, y in points]
     mean_x = sum(xs) / len(xs)
     mean_y = sum(ys) / len(ys)
+    # The least-squares denominator is zero when all timestamps are identical.
     denom = sum((x - mean_x) ** 2 for x in xs)
     if denom <= 1e-9:
         return 0.0
@@ -147,9 +160,12 @@ def estimate_clearance_time_min(
     trend_state: str,
     base_clearance_pcu_per_min: float = 6.0,
 ) -> float:
+    """Estimate minutes to clear weighted demand using a trend-adjusted rate."""
     if weighted_count_pcu <= 0.0:
         return 0.0
+    # Avoid division by zero or implausibly tiny configured clearance rates.
     rate = max(0.5, float(base_clearance_pcu_per_min))
+    # Adverse trends reduce the assumed clearance rate and increase estimated time.
     if trend_state == "STAGNANT":
         rate *= 0.45
     elif trend_state == "BUILDING_UP":
@@ -179,6 +195,7 @@ def analyze_density_trend(
             stagnation_ratio=0.0,
             dominant_class="none",
         )
+    # Sort defensively so callers do not have to supply snapshots in time order.
     ordered = sorted(snapshots, key=lambda s: s.timestamp_sec)
     latest = ordered[-1]
     latest_density, latest_pcu, dominant_class = compute_frame_density(
@@ -199,6 +216,7 @@ def analyze_density_trend(
     valid_series: List[Tuple[float, float]] = []
     valid_snapshots: List[FrameSnapshot] = []
     for snap in ordered:
+        # Skip snapshots with missing/invalid viewport data from trend calculations.
         dens, _, _ = compute_frame_density(snap, viewport_capacity_pcu=viewport_capacity_pcu)
         if dens is not None:
             valid_series.append((snap.timestamp_sec, dens))
@@ -229,7 +247,6 @@ def analyze_density_trend(
     if len(window_points) < 2:
         window_points = valid_series[-2:]
     trend_slope = _linear_slope_per_min(window_points)
-
     stagnation_ratio = estimate_stagnation_ratio(valid_snapshots, lookback_frames=3)
 
     # Constant short-term density with stationary vehicles across 2-3 frames indicates gridlock.
@@ -271,7 +288,7 @@ def evaluate_frame_congestion(
     area_weight: float = 0.6,
     queue_weight: float = 0.4,
 ) -> CongestionMetrics:
-    """Compute area-weighted Congestion Index from a single detection dictionary."""
+    """Compute a single-frame index by combining road occupancy and queue pressure."""
     if not detection_record:
         return CongestionMetrics(
             congestion_index=None,
@@ -298,9 +315,11 @@ def evaluate_frame_congestion(
     for det in detection_record.get("detections", []):
         label = det.get("label", "")
         if label in AREA_IMPACT_MULTIPLIERS:
+            # Infrastructure classes and unknown labels do not add vehicle demand area.
             weighted_area_px += max(0.0, float(det.get("area_px", 0.0))) * AREA_IMPACT_MULTIPLIERS[label]
     area_ratio = min(1.0, weighted_area_px / available_area)
     queue_ratio = min(1.0, max(0.0, float(queue_pcu)) / float(buffer_capacity_pcu))
+    # Renormalize user-provided weights, then clamp the combined index to its valid range.
     weight_sum = area_weight + queue_weight
     norm_area_w = area_weight / weight_sum if weight_sum > 0 else 0.6
     norm_queue_w = queue_weight / weight_sum if weight_sum > 0 else 0.4
@@ -323,8 +342,10 @@ def step_queue_dynamics(
     active_lanes: int = 1,
 ) -> Tuple[float, float]:
     """Advance gate queue by 1 minute under drop-off dwell slowdown."""
+    # Longer dwell time slows departures; each active lane contributes to clearance capacity.
     dwell_penalty = 1.0 + max(0.0, dropoff_dwell_sec) / 30.0
     effective_clearance = (max(0.1, base_clearance_pcu_per_min) * max(1, active_lanes)) / dwell_penalty
+    # Queue cannot fall below zero even when clearance exceeds arrivals.
     next_queue = max(0.0, float(current_queue_pcu) + float(arrival_pcu_per_min) - effective_clearance)
     return round(next_queue, 4), round(effective_clearance, 4)
 
@@ -348,10 +369,12 @@ def estimate_queue_metrics(
     saturation = min(1.5, max(0.0, float(area_occupancy_ratio)) * 1.35)
     stagnation_boost = 1.0 + 0.5 * min(1.0, max(0.0, float(stagnation_ratio)))
     pressure_factor = min(1.5, max(0.35, 0.55 + 0.45 * saturation))
+    # Bound the estimate to twice buffer capacity to avoid runaway values.
     queue_pcu = min(
         float(buffer_capacity_pcu) * 2.0,
         float(weighted_demand_pcu) * pressure_factor * stagnation_boost,
     )
+    # Convert PCU to approximate vehicles using the observed mix, then to road length.
     avg_pcu_per_vehicle = max(0.4, float(weighted_demand_pcu) / max(1, int(total_vehicles)))
     queue_vehicles = queue_pcu / avg_pcu_per_vehicle
     queue_meters = queue_pcu * AVERAGE_METERS_PER_PCU

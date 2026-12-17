@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 import matplotlib
+# Select a file-rendering backend so simulations work without opening a GUI window.
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from src.analytics.congestion_model import (
@@ -67,10 +68,12 @@ def _default_peak_counts(minute_offset: int) -> Dict[str, int]:
 
 def _synthesize_record_from_counts(counts: Dict[str, int], road_area_px: float = 200_000.0) -> Dict[str, Any]:
     """Build a detection-compatible record from class counts when no batch JSON is given."""
+    # Approximate detector box areas let count-only inputs use the same congestion pipeline.
     avg_box_px = {"cars": 7_500, "motorbikes": 3_000, "scooters": 2_600, "people": 1_800}
     detections = []
     for label, count in counts.items():
         box_area = avg_box_px.get(label, 0)
+        # Represent each counted object as one detection with a typical class area.
         for _ in range(max(0, count)):
             detections.append({"label": label, "area_px": box_area})
     return {
@@ -91,12 +94,14 @@ def simulate_peak_window(
     if batch_summary_path is not None:
         summary_file = Path(batch_summary_path)
         if summary_file.is_file():
+            # A detector batch stores its individual frame records under the "images" key.
             payload = json.loads(summary_file.read_text(encoding="utf-8"))
             batch_records = list(payload.get("images", []))
     queue_pcu = 0.0
     steps: List[SimulationStep] = []
     for minute in range(duration_minutes):
         if batch_records:
+            # Reuse batch frames cyclically if the requested simulation is longer than the batch.
             record = batch_records[minute % len(batch_records)]
             counts = record.get("counts_by_class", {})
         else:
@@ -106,7 +111,7 @@ def simulate_peak_window(
         dwell_sec = 26.0 if 15 <= minute <= 30 else 14.0
         # Open an extra virtual lane once recommended in the previous minute.
         active_lanes = 2 if (steps and steps[-1].priority in ("HIGH", "CRITICAL")) else 1
-        # Evaluate pre-step congestion and advance queue.
+        # Calculate arrivals from the current input before updating the queue for this minute.
         temp_metrics = evaluate_frame_congestion(
             record,
             queue_pcu=queue_pcu,
@@ -132,6 +137,7 @@ def simulate_peak_window(
             buffer_capacity_pcu=buffer_capacity_pcu,
         )
 
+        # Format simulation time as clock minutes after 08:00 and preserve this step's results.
         clock_time = f"08:{minute:02d}"
         steps.append(
             SimulationStep(
@@ -154,6 +160,7 @@ def export_simulation_outputs(steps: List[SimulationStep], output_dir: str | Pat
     """Write CSV report, JSON summary, and Matplotlib plot into ``output_dir``."""
     dest = Path(output_dir)
     dest.mkdir(parents=True, exist_ok=True)
+    # The CSV is convenient for spreadsheets; omit its header when there are no rows.
     csv_path = dest / "simulation_report.csv"
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(asdict(steps[0]).keys()) if steps else [])
@@ -162,6 +169,7 @@ def export_simulation_outputs(steps: List[SimulationStep], output_dir: str | Pat
             for step in steps:
                 writer.writerow(asdict(step))
     json_path = dest / "simulation_summary.json"
+    # Store aggregate peaks alongside the full per-minute history.
     summary_payload = {
         "total_minutes": len(steps),
         "peak_congestion_index": max((s.congestion_index for s in steps), default=0.0),
@@ -173,6 +181,7 @@ def export_simulation_outputs(steps: List[SimulationStep], output_dir: str | Pat
     minutes = [s.minute_offset for s in steps]
     ci_vals = [s.congestion_index for s in steps]
     queue_vals = [s.queue_pcu for s in steps]
+    # Use separate y-axes because density (0-1) and queue PCU have different units.
     fig, ax1 = plt.subplots(figsize=(10, 4.5))
     ax1.plot(minutes, ci_vals, color="#d9534f", linewidth=2, label="Congestion Index (0-1)")
     ax1.set_xlabel("Minutes after 08:00 AM")
@@ -195,10 +204,12 @@ def evaluate_snapshot_series(
     snapshots: Sequence[FrameSnapshot],
 ) -> List[TrendSimulationStep]:
     """Evaluate a chronological FrameSnapshot sequence step-by-step."""
+    # Sort input and evaluate prefixes so each step only sees current and earlier frames.
     ordered = sorted(snapshots, key=lambda s: s.timestamp_sec)
     steps: List[TrendSimulationStep] = []
     for idx in range(len(ordered)):
         prefix = ordered[: idx + 1]
+        # Recompute trend evidence as each new snapshot becomes available.
         trend = analyze_density_trend(prefix)
         rec = recommend_from_trend(trend)
         steps.append(
@@ -228,6 +239,7 @@ def simulate_density_trend_use_case(
     steps: int = 15,
 ) -> List[TrendSimulationStep]:
     """Build and evaluate a named congestion use-case snapshot series."""
+    # Reuse the canonical scenario definitions from the data model.
     snapshots = build_use_case_snapshots(
         use_case_id=use_case_id,
         interval_sec=interval_sec,
@@ -245,6 +257,7 @@ def simulate_from_detection_batch(
     summary_file = Path(batch_summary_path)
     if not summary_file.is_file():
         raise FileNotFoundError(f"Batch summary file not found: {summary_file}")
+    # Convert each detector result into a snapshot at the configured sampling cadence.
     payload = json.loads(summary_file.read_text(encoding="utf-8"))
     records = list(payload.get("images", []))
     snapshots = [
@@ -265,10 +278,12 @@ def export_trend_outputs(
     dest = Path(output_dir)
     dest.mkdir(parents=True, exist_ok=True)
 
+    # Flatten scenarios into one table while retaining the use-case ID on each row.
     all_steps: List[TrendSimulationStep] = [
         step for case_steps in results_by_case.values() for step in case_steps
     ]
     csv_path = dest / "density_trend_report.csv"
+    # Use dataclass fields for a valid header even when there are no simulation rows.
     fieldnames = list(asdict(all_steps[0]).keys()) if all_steps else list(TrendSimulationStep.__dataclass_fields__.keys())
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
@@ -279,6 +294,7 @@ def export_trend_outputs(
     json_path = dest / "density_trend_summary.json"
     summary_cases: Dict[str, Any] = {}
     for cid, case_steps in results_by_case.items():
+        # Keep each use case's final state/action plus its complete step history.
         last = case_steps[-1] if case_steps else None
         summary_cases[cid] = {
             "total_steps": len(case_steps),
@@ -295,6 +311,7 @@ def export_trend_outputs(
     for cid, case_steps in results_by_case.items():
         if not case_steps:
             continue
+        # Plot missing density as zero so the line can still be drawn for No Data steps.
         xs = [s.timestamp_sec for s in case_steps]
         ys = [s.density_index if s.density_index is not None else 0.0 for s in case_steps]
         ax.plot(xs, ys, marker="o", markersize=3.5, linewidth=1.8, label=cid)
@@ -313,6 +330,7 @@ def export_trend_outputs(
 
 
 def main() -> None:
+    """Parse CLI options and run the requested simulation/reporting mode."""
     parser = argparse.ArgumentParser(description="CampusFlow 8:00-8:45 AM Gate Congestion Simulator")
     parser.add_argument("--output-dir", default="outputs/simulation", help="Directory for CSV, JSON, and PNG plot")
     parser.add_argument("--batch-json", default=None, help="Optional detection batch_summary.json from static_detector")
@@ -326,6 +344,7 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=15, help="Number of snapshots per use case (default 15)")
     args = parser.parse_args()
 
+    # Explicit use-case mode runs built-in trend scenarios and exports comparison outputs.
     if args.use_case is not None:
         case_ids = list(CONGESTION_USE_CASES.keys()) if args.use_case == "all" else [args.use_case]
         results = {
@@ -337,6 +356,7 @@ def main() -> None:
         print(f"Artifacts written: {paths['csv']}, {paths['json']}, {paths['plot']}")
         return
 
+    # Batch mode exports both frame-by-frame trend analysis and the 45-minute queue simulation.
     if args.batch_json is not None:
         trend_steps = simulate_from_detection_batch(args.batch_json, interval_sec=args.interval_sec)
         trend_paths = export_trend_outputs({"BATCH_DETECTIONS": trend_steps}, args.output_dir)
@@ -348,6 +368,7 @@ def main() -> None:
         )
         return
 
+    # Default mode runs the synthetic peak-hour profile and exports its reports.
     steps = simulate_peak_window(batch_summary_path=args.batch_json)
     paths = export_simulation_outputs(steps, args.output_dir)
     peak_ci = max(s.congestion_index for s in steps)
