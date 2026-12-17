@@ -4,6 +4,7 @@ import unittest
 from src.analytics.congestion_model import (
     classify_congestion_level,
     compute_weighted_demand,
+    estimate_queue_metrics,
     evaluate_frame_congestion,
     step_queue_dynamics,
 )
@@ -51,6 +52,24 @@ class CongestionModelTests(unittest.TestCase):
         # dwell_penalty = 2.0 -> eff_clear = 6.0 -> queue = 4 + 10 - 6 = 8.0
         self.assertAlmostEqual(eff_clear, 6.0)
         self.assertAlmostEqual(next_q, 8.0)
+
+    def test_weighted_demand_supports_yolo_vehicle_classes(self) -> None:
+        demand, dominant = compute_weighted_demand(
+            {"cars": 2, "motorcycles": 2, "buses": 1, "trucks": 1}
+        )
+        # cars: 3.0, motorcycles: 1.2, buses: 2.5, trucks: 2.5 -> 9.2
+        self.assertAlmostEqual(demand, 9.2)
+        self.assertEqual(dominant, "cars")
+
+    def test_estimate_queue_metrics_returns_zero_when_empty(self) -> None:
+        empty = estimate_queue_metrics(0.0, 0.0, total_vehicles=0)
+        self.assertEqual(empty["queue_length_pcu"], 0.0)
+        self.assertEqual(empty["queue_length_meters"], 0.0)
+
+        active = estimate_queue_metrics(10.0, 0.65, total_vehicles=8, stagnation_ratio=0.8)
+        self.assertGreater(active["queue_length_pcu"], 0.0)
+        self.assertGreater(active["queue_length_vehicles"], 0.0)
+        self.assertGreater(active["queue_length_meters"], 0.0)
 
 
 if __name__ == "__main__":

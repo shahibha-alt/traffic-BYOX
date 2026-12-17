@@ -58,6 +58,11 @@ export const campusFlowApi = {
     return request(`/videos/${videoId}`, { method: 'GET' }, baseUrl);
   },
 
+  getVideoFileUrl(videoId, baseUrl = getApiBaseUrl()) {
+    const cleaned = (baseUrl || DEFAULT_API_BASE).trim().replace(/\/+$/, '');
+    return `${cleaned}/videos/${videoId}/file`;
+  },
+
   uploadVideo(file, category = '', baseUrl) {
     const formData = new FormData();
     formData.append('file', file);
@@ -99,6 +104,15 @@ export const campusFlowApi = {
   getImageFileUrl(imageId, baseUrl = getApiBaseUrl()) {
     const cleaned = (baseUrl || DEFAULT_API_BASE).trim().replace(/\/+$/, '');
     return `${cleaned}/images/${encodeURIComponent(imageId)}/file`;
+  },
+
+  getAnnotatedImageUrl(imageId, baseUrl = getApiBaseUrl()) {
+    const cleaned = (baseUrl || DEFAULT_API_BASE).trim().replace(/\/+$/, '');
+    return `${cleaned}/images/${encodeURIComponent(imageId)}/annotated`;
+  },
+
+  getAnalyticsSummary(baseUrl) {
+    return request('/analytics/summary', { method: 'GET' }, baseUrl);
   },
 
   uploadImage(file, category = '', baseUrl) {

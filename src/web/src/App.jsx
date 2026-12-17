@@ -26,6 +26,7 @@ import TrafficView from './components/TrafficView';
 import ParkingView from './components/ParkingView';
 import GateDecisionView from './components/GateDecisionView';
 import SettingsModal from './components/SettingsModal';
+import ImageLightboxModal from './components/ImageLightboxModal';
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -72,6 +73,7 @@ export default function App() {
   const [selectedParkingId, setSelectedParkingId] = useState(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [lightboxImageId, setLightboxImageId] = useState(null);
   const [toast, setToast] = useState(null);
   const [localPreviewUrls, setLocalPreviewUrls] = useState({});
   const [localImageUrls, setLocalImageUrls] = useState({});
@@ -130,7 +132,7 @@ export default function App() {
   const handleEnableDemo = () => {
     setIsDemoMode(true);
     setVideos(DEMO_VIDEOS);
-    setSelectedTrafficId(101);
+    setSelectedTrafficId('video:101');
     setSelectedParkingId(103);
     showToast('info', 'Loaded simulated preview data. All actions run locally in Demo Mode.');
   };
@@ -191,7 +193,7 @@ export default function App() {
       const result = await campusFlowApi.processTraffic(videoId, apiBaseUrl);
       const updated = await campusFlowApi.getVideoDetails(videoId, apiBaseUrl);
       setVideos((prev) => prev.map((v) => (v.id === videoId ? updated : v)));
-      setSelectedTrafficId(videoId);
+      setSelectedTrafficId(`video:${videoId}`);
       showToast(
         'success',
         `Traffic analysis complete: ${result.total_unique_vehicles} unique vehicles (${result.congestion_level}).`,
@@ -283,10 +285,23 @@ export default function App() {
                       buses: 0,
                       trucks: 0,
                     },
-                    traffic_density: 5.0,
+                    traffic_density: 5.7,
+                    weighted_demand_pcu: 5.7,
+                    congestion_index: 0.42,
                     congestion_level: 'Moderate',
-                    detections: [],
-                    engine: 'yolo',
+                    queue_length_pcu: 4.5,
+                    queue_length_vehicles: 3.9,
+                    queue_length_meters: 20.3,
+                    image_width: 840,
+                    image_height: 540,
+                    detections: [
+                      { bbox: [70, 235, 180, 290], category: 'cars', confidence: 0.93 },
+                      { bbox: [360, 235, 470, 290], category: 'cars', confidence: 0.91 },
+                      { bbox: [650, 235, 760, 290], category: 'cars', confidence: 0.92 },
+                      { bbox: [95, 305, 150, 342], category: 'motorcycles', confidence: 0.88 },
+                      { bbox: [455, 305, 510, 342], category: 'motorcycles', confidence: 0.87 },
+                    ],
+                    engine: 'opencv_fallback',
                     processed_at: new Date().toISOString(),
                   },
                 }
@@ -357,7 +372,14 @@ export default function App() {
 
       setUploading(true);
       try {
-        const batchResult = await campusFlowApi.uploadImages(files, category, apiBaseUrl);
+        const batchResult =
+          files.length === 1
+            ? {
+                images: [await campusFlowApi.uploadImage(files[0], category, apiBaseUrl)],
+                error_count: 0,
+                errors: [],
+              }
+            : await campusFlowApi.uploadImages(files, category, apiBaseUrl);
         const uploadedList = batchResult.images || [];
         const previewByName = new Map(files.map((f) => [f.name, URL.createObjectURL(f)]));
         const nextPreviews = {};
@@ -462,10 +484,20 @@ export default function App() {
       setSelectedParkingId(video.id);
       setActiveTab('parking');
     } else {
-      setSelectedTrafficId(video.id);
+      setSelectedTrafficId(`video:${video.id}`);
       setActiveTab('traffic');
     }
   };
+
+  const lightboxImage = lightboxImageId
+    ? images.find((img) => img.image_id === lightboxImageId) || null
+    : null;
+  const lightboxImageSrc = lightboxImage
+    ? localImageUrls[lightboxImage.image_id] ||
+      (!isDemoMode
+        ? campusFlowApi.getImageFileUrl(lightboxImage.image_id, apiBaseUrl)
+        : '')
+    : '';
 
   const header = PAGE_HEADERS[activeTab];
 
@@ -490,7 +522,9 @@ export default function App() {
             let count = null;
             if (item.id === 'videos') count = videos.length + images.length;
             if (item.id === 'traffic')
-              count = videos.filter((v) => v.category === 'traffic').length;
+              count =
+                videos.filter((v) => v.category === 'traffic').length +
+                images.filter((i) => i.category === 'traffic').length;
             if (item.id === 'parking')
               count = videos.filter((v) => v.category === 'parking').length;
 
@@ -671,8 +705,12 @@ export default function App() {
           {activeTab === 'overview' && (
             <OverviewView
               videos={videos}
+              images={images}
+              apiBaseUrl={apiBaseUrl}
+              localImageUrls={localImageUrls}
               onNavigate={setActiveTab}
               onInspectVideo={handleInspectVideo}
+              onPreviewImage={(img) => setLightboxImageId(img.image_id)}
               onEnableDemo={handleEnableDemo}
               isDemoMode={isDemoMode}
             />
@@ -690,6 +728,7 @@ export default function App() {
               onRunParking={handleRunParking}
               onInspectVideo={handleInspectVideo}
               onProcessImage={handleProcessImage}
+              onPreviewImage={(img) => setLightboxImageId(img.image_id)}
               processingImageId={processingImageId}
               onRefresh={() =>
                 isDemoMode ? handleEnableDemo() : loadLiveVideos(apiBaseUrl)
@@ -702,11 +741,18 @@ export default function App() {
           {activeTab === 'traffic' && (
             <TrafficView
               videos={videos}
-              selectedVideoId={selectedTrafficId}
-              onSelectVideo={setSelectedTrafficId}
+              images={images}
+              apiBaseUrl={apiBaseUrl}
+              selectedMediaKey={selectedTrafficId}
+              onSelectMedia={setSelectedTrafficId}
               onRunTraffic={handleRunTraffic}
+              onProcessImage={handleProcessImage}
+              onPreviewImage={(img) => setLightboxImageId(img.image_id)}
               processingId={processingId}
+              processingImageId={processingImageId}
               localPreviewUrls={localPreviewUrls}
+              localImageUrls={localImageUrls}
+              isDemoMode={isDemoMode}
             />
           )}
 
@@ -721,9 +767,23 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'gate' && <GateDecisionView />}
+          {activeTab === 'gate' && (
+            <GateDecisionView videos={videos} images={images} />
+          )}
         </main>
       </div>
+
+      {lightboxImage && (
+        <ImageLightboxModal
+          image={lightboxImage}
+          imageSrc={lightboxImageSrc}
+          apiBaseUrl={apiBaseUrl}
+          isDemoMode={isDemoMode}
+          isProcessing={processingImageId === lightboxImage.image_id}
+          onProcessImage={handleProcessImage}
+          onClose={() => setLightboxImageId(null)}
+        />
+      )}
 
       {showSettings && (
         <SettingsModal

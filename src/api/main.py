@@ -85,6 +85,18 @@ def get_video(video_id: int) -> dict[str, Any]:
     return video
 
 
+@app.get("/videos/{video_id}/file")
+def get_video_file(video_id: int) -> FileResponse:
+    """Stream or download the uploaded video file by ID."""
+    try:
+        video_path = functions.get_video_file_path(video_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if video_path is None:
+        raise HTTPException(status_code=404, detail=f"Video {video_id} not found")
+    return FileResponse(video_path)
+
+
 @app.post("/traffic/process/{video_id}")
 def process_traffic_video(video_id: int) -> dict[str, Any]:
     """Run traffic analytics on an uploaded video."""
@@ -169,6 +181,24 @@ def get_image_file(image_id: str) -> FileResponse:
     if image_path is None:
         raise HTTPException(status_code=404, detail=f"Image {image_id} not found")
     return FileResponse(image_path)
+
+
+@app.get("/images/{image_id}/annotated")
+def get_annotated_image(image_id: str) -> FileResponse:
+    """Serve the uploaded image with per-class bounding boxes drawn."""
+    try:
+        image_path = functions.get_annotated_image_path(image_id)
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if image_path is None:
+        raise HTTPException(status_code=404, detail=f"Image {image_id} not found")
+    return FileResponse(image_path)
+
+
+@app.get("/analytics/summary")
+def analytics_summary() -> dict[str, Any]:
+    """Return actual computed traffic and parking analytics across uploaded media."""
+    return functions.get_analytics_summary()
 
 
 @app.post("/traffic/process-image/{image_id}")

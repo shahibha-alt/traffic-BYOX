@@ -27,7 +27,9 @@ class VehicleTracker:
         """Run detection + tracking on a frame and return tracked vehicle objects."""
         if self.detector.model is not None:
             return self._track_with_bytetrack(frame)
-        detections = self.detector.detect(frame)
+        img_h, img_w = frame.shape[:2]
+        self.max_distance = max(80.0, 0.08 * math.hypot(img_w, img_h))
+        detections = self.detector.detect(frame, is_static=False)
         return self._track_with_centroids(detections)
 
     def _track_with_bytetrack(self, frame: np.ndarray) -> list[dict[str, Any]]:
@@ -72,8 +74,10 @@ class VehicleTracker:
                     continue
                 px, py = state["centroid"]
                 dist = math.hypot(cx - px, cy - py)
-                if dist < best_dist:
-                    best_dist = dist
+                # Slightly penalize category switches so nearby distinct classes don't swap IDs.
+                effective_dist = dist if state["category"] == det["category"] else dist * 1.35
+                if dist < self.max_distance and effective_dist < best_dist:
+                    best_dist = effective_dist
                     best_id = tid
 
             if best_id is None:

@@ -135,3 +135,38 @@ class ApiImageEndpointTests(unittest.TestCase):
 
         listed = main.get_images(category="traffic")
         self.assertEqual(listed["count"], 2)
+
+    def test_annotated_image_and_analytics_summary_endpoints(self) -> None:
+        png_bytes = self._make_png_bytes()
+        upload = UploadFile(filename="gate_sample.png", file=io.BytesIO(png_bytes))
+        created = asyncio.run(main.upload_image(file=upload, category="traffic"))
+        image_id = created["image_id"]
+
+        fake_metrics = {
+            "total_vehicles": 2,
+            "vehicle_classification": {"cars": 2, "motorcycles": 0, "buses": 0, "trucks": 0},
+            "traffic_density": 3.0,
+            "weighted_demand_pcu": 3.0,
+            "congestion_index": 0.32,
+            "congestion_level": "Moderate",
+            "queue_length_pcu": 2.1,
+            "queue_length_vehicles": 1.4,
+            "queue_length_meters": 9.5,
+            "image_width": 160,
+            "image_height": 120,
+            "detections": [
+                {"bbox": [10.0, 20.0, 60.0, 50.0], "category": "cars", "confidence": 0.91},
+                {"bbox": [80.0, 20.0, 130.0, 50.0], "category": "cars", "confidence": 0.89},
+            ],
+            "engine": "opencv_fallback",
+        }
+        with patch.object(functions, "analyze_traffic_image", return_value=fake_metrics):
+            main.process_traffic_image(image_id)
+
+        annotated_resp = main.get_annotated_image(image_id)
+        self.assertTrue(Path(annotated_resp.path).exists())
+
+        summary = main.analytics_summary()
+        self.assertEqual(summary["data_source"], "computed")
+        self.assertEqual(summary["processed_image_count"], 1)
+        self.assertEqual(summary["image_timeline"][0]["total_vehicles"], 2)

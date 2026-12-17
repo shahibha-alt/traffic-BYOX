@@ -21,6 +21,7 @@ export default function VideoLibraryView({
   onRunParking,
   onInspectVideo,
   onProcessImage,
+  onPreviewImage,
   processingImageId,
   onRefresh,
   processingId,
@@ -241,6 +242,7 @@ export default function VideoLibraryView({
         localImageUrls={localImageUrls}
         processingImageId={processingImageId}
         onProcessImage={onProcessImage}
+        onPreviewImage={onPreviewImage}
         onRefresh={onRefresh}
         isDemoMode={isDemoMode}
       />

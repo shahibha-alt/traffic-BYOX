@@ -16,8 +16,9 @@ export function inferCategoryFromFilename(filename = '') {
 
 export function congestionBadgeClass(level) {
   const normalized = (level || '').toLowerCase();
-  if (normalized === 'high') return 'badge badge-high';
-  if (normalized === 'moderate') return 'badge badge-moderate';
+  if (normalized === 'severe' || normalized === 'high') return 'badge badge-high';
+  if (normalized === 'heavy' || normalized === 'moderate') return 'badge badge-moderate';
+  if (normalized === 'no data') return 'badge badge-engine';
   return 'badge badge-low';
 }
 

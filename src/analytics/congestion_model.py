@@ -5,10 +5,28 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from src.analytics.data_model import DensityTrendResult, FrameSnapshot, VehiclePlacement
 
 # Relative road-space footprint weights for demand classes (excludes gates/roads).
-DEMAND_WEIGHTS: Dict[str, float] = {"people": 0.25,"scooters": 0.50,"motorbikes": 0.60,"cars": 1.50,}
+DEMAND_WEIGHTS: Dict[str, float] = {
+    "people": 0.25,
+    "scooters": 0.50,
+    "motorbikes": 0.60,
+    "motorcycles": 0.60,
+    "cars": 1.50,
+    "buses": 2.50,
+    "trucks": 2.50,
+}
 
 # Pixel-area impact multipliers when computing effective occupied road area.
-AREA_IMPACT_MULTIPLIERS: Dict[str, float] = {"people": 0.60,"scooters": 0.90,"motorbikes": 1.00,"cars": 1.25,}
+AREA_IMPACT_MULTIPLIERS: Dict[str, float] = {
+    "people": 0.60,
+    "scooters": 0.90,
+    "motorbikes": 1.00,
+    "motorcycles": 1.00,
+    "cars": 1.25,
+    "buses": 1.45,
+    "trucks": 1.45,
+}
+
+AVERAGE_METERS_PER_PCU: float = 4.5
 
 
 @dataclass(frozen=True)
@@ -309,3 +327,36 @@ def step_queue_dynamics(
     effective_clearance = (max(0.1, base_clearance_pcu_per_min) * max(1, active_lanes)) / dwell_penalty
     next_queue = max(0.0, float(current_queue_pcu) + float(arrival_pcu_per_min) - effective_clearance)
     return round(next_queue, 4), round(effective_clearance, 4)
+
+
+def estimate_queue_metrics(
+    weighted_demand_pcu: float,
+    area_occupancy_ratio: float,
+    total_vehicles: int,
+    buffer_capacity_pcu: float = 15.0,
+    stagnation_ratio: float = 0.0,
+) -> Dict[str, float]:
+    """Estimate instantaneous queue length in PCU, vehicle count, and meters."""
+    if weighted_demand_pcu <= 0.0 or total_vehicles <= 0:
+        return {
+            "queue_length_pcu": 0.0,
+            "queue_length_vehicles": 0.0,
+            "queue_length_meters": 0.0,
+        }
+
+    # Combine visible PCU load, spatial road occupancy pressure, and stagnation factor.
+    saturation = min(1.5, max(0.0, float(area_occupancy_ratio)) * 1.35)
+    stagnation_boost = 1.0 + 0.5 * min(1.0, max(0.0, float(stagnation_ratio)))
+    pressure_factor = min(1.5, max(0.35, 0.55 + 0.45 * saturation))
+    queue_pcu = min(
+        float(buffer_capacity_pcu) * 2.0,
+        float(weighted_demand_pcu) * pressure_factor * stagnation_boost,
+    )
+    avg_pcu_per_vehicle = max(0.4, float(weighted_demand_pcu) / max(1, int(total_vehicles)))
+    queue_vehicles = queue_pcu / avg_pcu_per_vehicle
+    queue_meters = queue_pcu * AVERAGE_METERS_PER_PCU
+    return {
+        "queue_length_pcu": round(queue_pcu, 2),
+        "queue_length_vehicles": round(queue_vehicles, 1),
+        "queue_length_meters": round(queue_meters, 1),
+    }

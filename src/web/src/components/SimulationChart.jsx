@@ -30,7 +30,10 @@ export default function SimulationChart({
 
   const ciTicks = [0, 0.3, 0.55, 0.75, 1.0];
   const qTicks = [0, 0.25, 0.5, 0.75, 1.0].map((f) => Math.round(f * maxQueue));
-  const xTicks = [0, 5, 10, 15, 20, 25, 30, 35, 40, 44].filter((m) => m < steps.length);
+  const tickStep = Math.max(1, Math.ceil(steps.length / 9));
+  const xTicks = steps
+    .map((_, idx) => idx)
+    .filter((idx) => idx % tickStep === 0 || idx === steps.length - 1);
 
   return (
     <div style={{ width: '100%', overflowX: 'auto' }}>
@@ -157,7 +160,7 @@ export default function SimulationChart({
               fill="#64748b"
               fontFamily="JetBrains Mono, monospace"
             >
-              08:{String(m).padStart(2, '0')}
+              {steps[m]?.clock_time || `08:${String(m).padStart(2, '0')}`}
             </text>
           </g>
         ))}

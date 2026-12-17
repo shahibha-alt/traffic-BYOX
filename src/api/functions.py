@@ -30,9 +30,11 @@ from src.vision.traffic_analyzer import (  # noqa: E402
     analyze_traffic_image,
     analyze_traffic_video,
 )
+from src.vision.yolo_detector import draw_vehicle_detections  # noqa: E402
 
 VALID_CATEGORIES = {"traffic", "parking"}
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
+ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 
@@ -143,6 +145,12 @@ def init_db() -> None:
             );
             """
         )
+        # Safely migrate existing tables to store extended congestion & queue metrics.
+        for table in ("traffic_analytics", "image_analytics"):
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN extra_metrics TEXT DEFAULT '{{}}'")
+            except sqlite3.OperationalError:
+                pass
 
 
 def resolve_category(filename: str, category: str | None = None) -> str:
@@ -158,15 +166,22 @@ def resolve_category(filename: str, category: str | None = None) -> str:
 def save_uploaded_video(
     upload_file: UploadFile, category: str | None = None
 ) -> dict[str, Any]:
-    """Save an uploaded MP4 to disk and record its metadata in SQLite."""
+    """Save an uploaded video to disk and record its metadata in SQLite."""
     raw_name = upload_file.filename or "video.mp4"
     safe_name = os.path.basename(raw_name).strip() or "video.mp4"
+    extension = Path(safe_name).suffix.lower()
+    if extension not in ALLOWED_VIDEO_EXTENSIONS:
+        raise ValueError("Only MP4, AVI, MOV, MKV, or WEBM video files are allowed")
     resolved_category = resolve_category(safe_name, category)
     target_dir = UPLOADS_DIR / resolved_category
     target_dir.mkdir(parents=True, exist_ok=True)
-    target_path = target_dir / safe_name
+    unique_name = f"{uuid.uuid4().hex[:8]}_{safe_name}"
+    target_path = target_dir / unique_name
     with target_path.open("wb") as buffer:
         shutil.copyfileobj(upload_file.file, buffer)
+    if target_path.stat().st_size <= 0:
+        target_path.unlink(missing_ok=True)
+        raise ValueError("Uploaded video file is empty")
     rel_path = target_path.relative_to(PROJECT_ROOT).as_posix()
     uploaded_at = _utc_now_iso()
     with get_connection() as conn:
@@ -184,6 +199,7 @@ def save_uploaded_video(
         "filename": safe_name,
         "category": resolved_category,
         "file_path": rel_path,
+        "file_url": f"/videos/{video_id}/file",
         "status": "uploaded",
         "uploaded_at": uploaded_at,
         "message": "Video uploaded successfully",
@@ -203,13 +219,30 @@ def list_videos(category: str | None = None) -> list[dict[str, Any]]:
     query += " ORDER BY id DESC"
     with get_connection() as conn:
         rows = conn.execute(query, params).fetchall()
-    return [dict(row) for row in rows]
+    items = []
+    for row in rows:
+        item = dict(row)
+        item["file_url"] = f"/videos/{item['id']}/file"
+        items.append(item)
+    return items
+
+
+def _unpack_extra_metrics(data: dict[str, Any]) -> dict[str, Any]:
+    raw_extra = data.pop("extra_metrics", None)
+    if isinstance(raw_extra, str) and raw_extra.strip():
+        try:
+            extra = json.loads(raw_extra)
+            if isinstance(extra, dict):
+                data.update(extra)
+        except json.JSONDecodeError:
+            pass
+    return data
 
 
 def _serialize_traffic_row(row: sqlite3.Row) -> dict[str, Any]:
     data = dict(row)
     data["vehicle_classification"] = json.loads(data["vehicle_classification"])
-    return data
+    return _unpack_extra_metrics(data)
 
 
 def get_video_details(video_id: int) -> dict[str, Any] | None:
@@ -225,7 +258,7 @@ def get_video_details(video_id: int) -> dict[str, Any] | None:
             """
             SELECT id, video_id, total_unique_vehicles, incoming_count, outgoing_count,
                    vehicle_classification, traffic_density, congestion_level,
-                   frames_processed, engine, processed_at
+                   frames_processed, engine, processed_at, extra_metrics
             FROM traffic_analytics
             WHERE video_id = ?
             ORDER BY id DESC
@@ -245,6 +278,7 @@ def get_video_details(video_id: int) -> dict[str, Any] | None:
             (video_id,),
         ).fetchone()
     result = dict(video_row)
+    result["file_url"] = f"/videos/{video_id}/file"
     result["traffic_analytics"] = (
         _serialize_traffic_row(traffic_row) if traffic_row is not None else None
     )
@@ -261,6 +295,17 @@ def _resolve_video_path(file_path: str) -> Path:
     return path
 
 
+def get_video_file_path(video_id: int) -> Path | None:
+    """Resolve the absolute file path for an uploaded video ID."""
+    video = get_video_details(video_id)
+    if video is None:
+        return None
+    abs_path = _resolve_video_path(video["file_path"])
+    if not abs_path.exists():
+        raise FileNotFoundError(f"Video file missing on disk: {video['file_path']}")
+    return abs_path
+
+
 def process_traffic(video_id: int) -> dict[str, Any]:
     """Run traffic detection/tracking on a stored video and save analytics."""
     video = get_video_details(video_id)
@@ -271,15 +316,26 @@ def process_traffic(video_id: int) -> dict[str, Any]:
         raise FileNotFoundError(f"Video file missing on disk: {video['file_path']}")
     metrics = analyze_traffic_video(str(abs_path))
     processed_at = _utc_now_iso()
+    extra_keys = (
+        "weighted_demand_pcu",
+        "congestion_index",
+        "peak_congestion_index",
+        "queue_length_pcu",
+        "queue_length_vehicles",
+        "queue_length_meters",
+        "timeline",
+        "sampling_interval_sec",
+    )
+    extra_metrics = {k: metrics[k] for k in extra_keys if k in metrics}
     with get_connection() as conn:
         cursor = conn.execute(
             """
             INSERT INTO traffic_analytics (
                 video_id, total_unique_vehicles, incoming_count, outgoing_count,
                 vehicle_classification, traffic_density, congestion_level,
-                frames_processed, engine, processed_at
+                frames_processed, engine, processed_at, extra_metrics
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 video_id,
@@ -292,6 +348,7 @@ def process_traffic(video_id: int) -> dict[str, Any]:
                 metrics["frames_processed"],
                 metrics["engine"],
                 processed_at,
+                json.dumps(extra_metrics),
             ),
         )
         conn.execute(
@@ -478,7 +535,8 @@ def _serialize_image_analytics_row(row: sqlite3.Row) -> dict[str, Any]:
     data = dict(row)
     data["vehicle_classification"] = json.loads(data["vehicle_classification"])
     data["detections"] = json.loads(data["detections"])
-    return data
+    data["annotated_url"] = f"/images/{data['image_id']}/annotated"
+    return _unpack_extra_metrics(data)
 
 
 def get_image_details(image_id: str) -> dict[str, Any] | None:
@@ -497,7 +555,7 @@ def get_image_details(image_id: str) -> dict[str, Any] | None:
         analytics_row = conn.execute(
             """
             SELECT id, image_id, total_vehicles, vehicle_classification,
-                   traffic_density, congestion_level, detections, engine, processed_at
+                   traffic_density, congestion_level, detections, engine, processed_at, extra_metrics
             FROM image_analytics
             WHERE image_id = ?
             ORDER BY id DESC
@@ -520,6 +578,7 @@ def get_image_details(image_id: str) -> dict[str, Any] | None:
 
     result = dict(image_row)
     result["file_url"] = f"/images/{image_id}/file"
+    result["annotated_url"] = f"/images/{image_id}/annotated"
     result["traffic_analytics"] = (
         _serialize_image_analytics_row(analytics_row)
         if analytics_row is not None
@@ -542,8 +601,36 @@ def get_image_file_path(image_id: str) -> Path | None:
     return abs_path
 
 
+def _write_annotated_image(source_path: Path, image_id: str, detections: list[dict[str, Any]]) -> Path:
+    import cv2
+
+    frame = cv2.imread(str(source_path))
+    if frame is None:
+        raise ValueError(f"Unable to open image file: {source_path}")
+    annotated = draw_vehicle_detections(frame, detections)
+    IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+    out_path = IMAGES_DIR / f"{image_id}_annotated.jpg"
+    cv2.imwrite(str(out_path), annotated)
+    return out_path
+
+
+def get_annotated_image_path(image_id: str) -> Path | None:
+    """Return path to bounding-box annotated image, generating it on demand if needed."""
+    image = get_image_details(image_id)
+    if image is None:
+        return None
+    abs_path = _resolve_video_path(image["file_path"])
+    if not abs_path.exists():
+        raise FileNotFoundError(f"Image file missing on disk: {image['file_path']}")
+    out_path = IMAGES_DIR / f"{image_id}_annotated.jpg"
+    detections = (image.get("traffic_analytics") or {}).get("detections") or []
+    if not out_path.exists() or detections:
+        return _write_annotated_image(abs_path, image_id, detections)
+    return out_path
+
+
 def process_traffic_image(image_id: str) -> dict[str, Any]:
-    """Run YOLO vehicle detection on a stored image and persist analytics."""
+    """Run vehicle detection on a stored image, render boxes, and persist analytics."""
     image = get_image_details(image_id)
     if image is None:
         raise LookupError(f"Image {image_id} not found")
@@ -554,15 +641,33 @@ def process_traffic_image(image_id: str) -> dict[str, Any]:
 
     metrics = analyze_traffic_image(str(abs_path))
     processed_at = _utc_now_iso()
+    extra_keys = (
+        "image_width",
+        "image_height",
+        "weighted_demand_pcu",
+        "congestion_index",
+        "area_occupancy_ratio",
+        "queue_pressure_ratio",
+        "dominant_class",
+        "queue_length_pcu",
+        "queue_length_vehicles",
+        "queue_length_meters",
+    )
+    extra_metrics = {k: metrics[k] for k in extra_keys if k in metrics}
+
+    try:
+        _write_annotated_image(abs_path, image_id, metrics.get("detections", []))
+    except Exception:
+        pass
 
     with get_connection() as conn:
         cursor = conn.execute(
             """
             INSERT INTO image_analytics (
                 image_id, total_vehicles, vehicle_classification,
-                traffic_density, congestion_level, detections, engine, processed_at
+                traffic_density, congestion_level, detections, engine, processed_at, extra_metrics
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 image_id,
@@ -573,6 +678,7 @@ def process_traffic_image(image_id: str) -> dict[str, Any]:
                 json.dumps(metrics["detections"]),
                 metrics["engine"],
                 processed_at,
+                json.dumps(extra_metrics),
             ),
         )
         conn.execute(
@@ -585,8 +691,77 @@ def process_traffic_image(image_id: str) -> dict[str, Any]:
         "analytics_id": analytics_id,
         "image_id": image_id,
         "filename": image["filename"],
+        "annotated_url": f"/images/{image_id}/annotated",
         "processed_at": processed_at,
         **metrics,
+    }
+
+
+def get_analytics_summary() -> dict[str, Any]:
+    """Return actual computed traffic & parking analytics across processed images and videos."""
+    videos = [get_video_details(v["id"]) for v in list_videos()]
+    images = [get_image_details(i["image_id"]) for i in list_images()]
+
+    processed_images = [
+        img for img in images if img and img.get("traffic_analytics") is not None
+    ]
+    processed_videos = [
+        vid for vid in videos if vid and vid.get("traffic_analytics") is not None
+    ]
+
+    image_timeline = [
+        {
+            "image_id": img["image_id"],
+            "filename": img["filename"],
+            "uploaded_at": img["uploaded_at"],
+            "total_vehicles": img["traffic_analytics"]["total_vehicles"],
+            "vehicle_classification": img["traffic_analytics"]["vehicle_classification"],
+            "weighted_demand_pcu": img["traffic_analytics"].get(
+                "weighted_demand_pcu", img["traffic_analytics"]["traffic_density"]
+            ),
+            "congestion_index": img["traffic_analytics"].get("congestion_index", 0.0),
+            "congestion_level": img["traffic_analytics"]["congestion_level"],
+            "queue_length_pcu": img["traffic_analytics"].get("queue_length_pcu", 0.0),
+            "queue_length_meters": img["traffic_analytics"].get("queue_length_meters", 0.0),
+        }
+        for img in reversed(processed_images)
+    ]
+
+    video_timeline = [
+        {
+            "video_id": vid["id"],
+            "filename": vid["filename"],
+            "uploaded_at": vid["uploaded_at"],
+            "total_unique_vehicles": vid["traffic_analytics"]["total_unique_vehicles"],
+            "weighted_demand_pcu": vid["traffic_analytics"].get(
+                "weighted_demand_pcu", vid["traffic_analytics"]["traffic_density"]
+            ),
+            "congestion_index": vid["traffic_analytics"].get("congestion_index", 0.0),
+            "congestion_level": vid["traffic_analytics"]["congestion_level"],
+            "queue_length_pcu": vid["traffic_analytics"].get("queue_length_pcu", 0.0),
+            "timeline": vid["traffic_analytics"].get("timeline", []),
+        }
+        for vid in reversed(processed_videos)
+    ]
+
+    ci_values = [
+        *[pt["congestion_index"] for pt in image_timeline if pt["congestion_index"] is not None],
+        *[pt["congestion_index"] for pt in video_timeline if pt["congestion_index"] is not None],
+    ]
+    queue_values = [
+        *[pt["queue_length_pcu"] for pt in image_timeline],
+        *[pt["queue_length_pcu"] for pt in video_timeline],
+    ]
+
+    return {
+        "data_source": "computed",
+        "processed_image_count": len(processed_images),
+        "processed_video_count": len(processed_videos),
+        "avg_congestion_index": round(sum(ci_values) / len(ci_values), 4) if ci_values else None,
+        "peak_congestion_index": round(max(ci_values), 4) if ci_values else None,
+        "peak_queue_pcu": round(max(queue_values), 2) if queue_values else None,
+        "image_timeline": image_timeline,
+        "video_timeline": video_timeline,
     }
 
 
